@@ -6,7 +6,8 @@ import { after, describe, it } from 'node:test';
 import { respond } from '../src/agent.ts';
 import type { GateConfig, Transport } from '../src/gate.ts';
 import { readLedger, readReceipts, verifyLedger } from '../src/ledger.ts';
-import { FAST_MODEL } from '../src/prompt.ts';
+import { BACKUP_MODEL, FAST_MODEL } from '../src/prompt.ts';
+import { refuse } from '../relay/core.mjs';
 import { detectSkill, SKILLS, splitReminders } from '../src/skills.ts';
 import { addNote, createVault, readNotes } from '../src/vault.ts';
 // @ts-expect-error plain JS module
@@ -31,7 +32,7 @@ after(async () => {
 });
 
 const PASS = 'correct horse battery staple';
-const cfg = (root: string): GateConfig => ({ root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test', model: 'nvidia/nemotron-3-super-120b-a12b', maxPayloadBytes: 8000, maxTokens: 4096, fallbackModel: FAST_MODEL, timeoutMs: 200 });
+const cfg = (root: string): GateConfig => ({ root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test', model: 'nvidia/Nemotron-3.5-Super-VL', maxPayloadBytes: 8000, maxTokens: 4096, fallbackModel: FAST_MODEL, timeoutMs: 200 });
 
 /** Replies in order; 'hang' never answers, a number is an HTTP status. */
 function scripted(...replies: (string | number | 'hang')[]): { transport: Transport; sent: { model: string; body: string }[] } {
@@ -102,7 +103,7 @@ describe('skills', () => {
   });
 });
 
-describe('fallback to Nemotron Nano', () => {
+describe('fallback to Nemotron Lightning', () => {
   it('when the main model does not answer in time, Nano answers the same passages, and both attempts are receipted', async () => {
     const root = await tmp();
     const v = await createVault(root, PASS);
@@ -112,7 +113,7 @@ describe('fallback to Nemotron Nano', () => {
     if (r.kind !== 'answer') return assert.fail('expected an answer');
     assert.equal(r.fellBack, true);
     assert.equal(r.model, FAST_MODEL);
-    assert.deepEqual(sent.map((s) => s.model), ['nvidia/nemotron-3-super-120b-a12b', FAST_MODEL]);
+    assert.deepEqual(sent.map((s) => s.model), ['nvidia/Nemotron-3.5-Super-VL', FAST_MODEL]);
     const receipts = await readReceipts(root);
     assert.equal(receipts.length, 2);
     assert.equal(receipts[0]?.receipt.outcome, 'timeout');
@@ -137,11 +138,50 @@ describe('fallback to Nemotron Nano', () => {
     const v = await webCreateVault(store, PASS);
     await webAddNote(v, 'Family', 'Sami turns 30 on 22 November.');
     const { transport, sent } = scripted(502, '22 November.');
-    const webCfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/nemotron-3-super-120b-a12b', fallbackModel: FAST_MODEL, maxTokens: 4096, maxPayloadBytes: 8000, timeoutMs: 200 };
+    const webCfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/Nemotron-3.5-Super-VL', fallbackModel: FAST_MODEL, maxTokens: 4096, maxPayloadBytes: 8000, timeoutMs: 200 };
     const r = await webRespond(v, webCfg, 'When is Sami birthday?', { transport });
     assert.equal(r.fellBack, true);
     assert.equal(sent.length, 2);
     assert.equal(webVerify(await webLedger(store), await store.get('receipts')).valid, true);
+  });
+});
+
+describe('Kimi as the last backup', () => {
+  it('when both Nemotrons go unanswered, Kimi answers the same passages, and all three attempts are receipted', async () => {
+    const root = await tmp();
+    const v = await createVault(root, PASS);
+    await addNote(v, 'Family', 'Sami turns 30 on 22 November.');
+    const { transport, sent } = scripted('hang', 503, '22 November. [P1]');
+    const r = await respond(v, { ...cfg(root), backupModel: BACKUP_MODEL }, 'When is Sami birthday?', transport, null);
+    if (r.kind !== 'answer') return assert.fail('expected an answer');
+    assert.equal(r.model, BACKUP_MODEL);
+    assert.equal(r.fellBack, true);
+    assert.deepEqual(sent.map((s) => s.model), ['nvidia/Nemotron-3.5-Super-VL', FAST_MODEL, BACKUP_MODEL]);
+    const receipts = await readReceipts(root);
+    assert.equal(receipts.length, 3);
+    assert.equal(verifyLedger(await readLedger(root), receipts).valid, true);
+  });
+
+  it('the browser gate tries Kimi last too, and the relay accepts it', async () => {
+    const store = memoryStore();
+    const v = await webCreateVault(store, PASS);
+    await webAddNote(v, 'Family', 'Sami turns 30 on 22 November.');
+    const { transport, sent } = scripted(502, 504, '22 November.');
+    const webCfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/Nemotron-3.5-Super-VL', fallbackModel: FAST_MODEL, backupModel: BACKUP_MODEL, maxTokens: 4096, maxPayloadBytes: 8000, timeoutMs: 200 };
+    const r = await webRespond(v, webCfg, 'When is Sami birthday?', { transport });
+    assert.equal(r.model, BACKUP_MODEL);
+    assert.equal(sent.length, 3);
+    assert.equal(refuse(sent[2]!.body), null);
+    assert.equal(webVerify(await webLedger(store), await store.get('receipts')).valid, true);
+  });
+
+  it('a 400 still stops at the first model', async () => {
+    const root = await tmp();
+    const v = await createVault(root, PASS);
+    await addNote(v, 'Family', 'Sami turns 30 on 22 November.');
+    const four = scripted(400);
+    await assert.rejects(respond(v, { ...cfg(root), backupModel: BACKUP_MODEL }, 'Sami birthday?', four.transport, null), /returned 400/);
+    assert.equal(four.sent.length, 1);
   });
 });
 

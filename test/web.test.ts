@@ -25,7 +25,7 @@ import { addNote, createVault, openVault, readNotes } from '../web/app/lib/vault
 import { randomBytes, seal, utf8 } from '../web/app/lib/wcrypto.js';
 
 const PASS = 'correct horse battery staple';
-const cfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/nemotron-3-super-120b-a12b', maxTokens: 4096, maxPayloadBytes: 8000 };
+const cfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/Nemotron-3.5-Super-VL', maxTokens: 4096, maxPayloadBytes: 8000 };
 
 function fakeRelay(reply: string) {
   const sent: string[] = [];
@@ -107,7 +107,7 @@ describe('browser gate', () => {
 
 describe('relay', () => {
   const env = { NEBIUS_API_KEY: 'nb-test-key', NOAI_ALLOWED_ORIGINS: 'https://noai.example' };
-  const good = requestBody('nvidia/nemotron-3-super-120b-a12b', 4096, 'PASSAGES\n[P1] Family\nSami turns 30.\n\nQUESTION\nSami birthday');
+  const good = requestBody('nvidia/Nemotron-3.5-Super-VL', 4096, 'PASSAGES\n[P1] Family\nSami turns 30.\n\nQUESTION\nSami birthday');
   const req = (body: string, init: { method?: string; origin?: string } = {}): Request => {
     const method = init.method ?? 'POST';
     const headers = { origin: init.origin ?? 'https://noai.example', 'content-type': 'application/json' };

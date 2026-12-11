@@ -1,12 +1,43 @@
 {
   "name": "noai",
   "version": "0.3.0",
-  "private": true,
   "description": "NOAI, pronounced No Eye. A personal AI that answers questions about your life without the model ever seeing it.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "privacy",
+    "local-first",
+    "encrypted",
+    "vault",
+    "personal-ai",
+    "on-device",
+    "embeddings",
+    "zero-knowledge"
+  ],
   "license": "Apache-2.0",
+  "homepage": "https://github.com/SilentKeyTech/noai#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SilentKeyTech/noai.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SilentKeyTech/noai/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.18"
+  },
+  "bin": {
+    "noai": "dist/src/cli.js",
+    "noai-mcp": "dist/src/mcp-serve.js"
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "noai": "node --env-file-if-exists=.env src/cli.ts",
@@ -17,7 +48,9 @@
     "build:web": "node scripts/build-web.ts",
     "pretest": "node scripts/build-web.ts",
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "@noble/curves": "2.4.0",

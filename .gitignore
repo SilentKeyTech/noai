@@ -157,3 +157,10 @@ web/app/demo-notes.json
 
 # Netlify CLI build output
 .netlify/
+
+# Compiled output for the npm package (npm run build)
+dist/
+
+# Local backups and editor/agent state, never published
+.bak/
+.claude/

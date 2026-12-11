@@ -12,10 +12,10 @@
  */
 import { newId, sha256 } from './crypto.ts';
 import { append } from './ledger.ts';
-import { DEFAULT_MODEL, FAST_MODEL, prepareDisclosure, requestBody, stripThinking } from './prompt.ts';
+import { BACKUP_MODEL, DEFAULT_MODEL, FAST_MODEL, prepareDisclosure, requestBody, stripThinking } from './prompt.ts';
 import { type RedactOptions, rehydrate } from './redact.ts';
 
-export { buildPrompt, DEFAULT_MODEL, FAST_MODEL, stripThinking } from './prompt.ts';
+export { BACKUP_MODEL, buildPrompt, DEFAULT_MODEL, FAST_MODEL, stripThinking } from './prompt.ts';
 import type { Chunk, DisclosureReceipt, LedgerEntry, SignedDisclosure } from './types.ts';
 import { signDisclosure } from './ledger.ts';
 import { type OpenVault, storeDisclosure, unwrapPrivateKey } from './vault.ts';
@@ -32,6 +32,8 @@ export interface GateConfig {
   maxTokens: number;
   /** tried once, with the same redacted passages, if the main model times out or fails */
   fallbackModel?: string;
+  /** tried once more, last, if the fallback also times out or fails (a different model family) */
+  backupModel?: string;
   /** how long to wait for the main model before falling back, in ms */
   timeoutMs?: number;
 }
@@ -45,6 +47,7 @@ export function configFromEnv(root: string): GateConfig {
     maxPayloadBytes: Number(process.env.NOAI_MAX_PAYLOAD ?? 8000),
     maxTokens: Number(process.env.NOAI_MAX_TOKENS ?? 4096),
     fallbackModel: process.env.NOAI_FALLBACK_MODEL ?? FAST_MODEL,
+    backupModel: process.env.NOAI_BACKUP_MODEL ?? BACKUP_MODEL,
     timeoutMs: Number(process.env.NOAI_TIMEOUT_MS ?? 45000),
   };
 }
@@ -182,13 +185,17 @@ export async function disclose(
   let out: Awaited<ReturnType<typeof attempt>>;
   let model = cfg.model;
   let fellBack = false;
-  try {
-    out = await attempt(cfg.model);
-  } catch (e) {
-    if (!(e instanceof Unanswered) || !cfg.fallbackModel || cfg.fallbackModel === cfg.model) throw e;
-    model = cfg.fallbackModel;
-    fellBack = true;
-    out = await attempt(cfg.fallbackModel);
+  // main, then fallback, then backup: each tried once, only after the one before went unanswered
+  const chain = [cfg.model, cfg.fallbackModel, cfg.backupModel].filter((m, i, all): m is string => !!m && all.indexOf(m) === i);
+  for (let i = 0; ; i++) {
+    model = chain[i]!;
+    fellBack = i > 0;
+    try {
+      out = await attempt(model);
+      break;
+    } catch (e) {
+      if (!(e instanceof Unanswered) || i === chain.length - 1) throw e;
+    }
   }
 
   // 6. rehydrate on device

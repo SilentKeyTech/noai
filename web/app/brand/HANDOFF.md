@@ -11,12 +11,15 @@ This is the build spec for the approved design. Part A is what you may build now
 |---|---|
 | Logo | **Approved.** Direction C refined, "Lidded O" (board: `Logo · C refined`). |
 | Layout | **Approved.** The glass dashboard layout (board rows "Glass, dark" and "Glass, light"). The earlier paper-tape and chain boards are superseded. |
-| Orange family, dark and light | **Approved.** |
-| Purple family, light | **Approved.** |
-| Purple family, dark | **Redone to satin (no gloss, no orange), waiting for Ramzi's OK.** |
-| Which family ships | **Open, Ramzi to choose**: orange, purple, or both with a viewer switch (the switch needs script, see B6). |
+| Colourways | **All five approved and all five ship**: orange dark, orange light, purple dark (satin), purple light, sky light. |
+| Theme choice | The viewer picks one with a switcher in the header (B6, required). |
+| Default | With no choice stored, the page is **orange** and follows the device: orange dark, or orange light under `prefers-color-scheme: light`. |
 
-Build both families as tokens (section 3) so the choice is one attribute on `<html>`, not a rebuild. Until Ramzi picks, ship orange as the default, because it is the only fully approved pair.
+Build all five as token sets (section 3), keyed by `data-theme` on `<html>`:
+- **No attribute:** orange, following the device's dark or light setting.
+- **With an attribute:** `orange-dark | orange-light | purple-dark | purple-light | sky` pins that colourway, whatever the device says.
+
+The page must render correctly with no script at all (the orange default). So the tokens are pure CSS, and only the switcher needs script.
 
 ## 1. Hard constraints (unchanged from the brief, all enforced)
 
@@ -63,7 +66,16 @@ Inside `index.html`, inline the mark and wordmark paths with `fill="currentColor
 
 ## 3. Tokens
 
-Put them on `:root`, dark first. Use `@media (prefers-color-scheme: light)` for light, and `:root[data-family="purple"]` to override the family. The shipping family is chosen by a static attribute on `<html>`, so no script is needed.
+Selectors, in this order:
+```css
+:root, :root[data-theme="orange-dark"] { /* Orange, dark */ }
+@media (prefers-color-scheme: light) { :root:not([data-theme]) { /* Orange, light */ } }
+:root[data-theme="orange-light"] { /* Orange, light */ }
+:root[data-theme="purple-dark"]  { /* Purple, dark */ }
+:root[data-theme="purple-light"] { /* Purple, light */ }
+:root[data-theme="sky"]          { /* Sky, light */ }
+```
+Also set `color-scheme: dark` on the two dark themes and `color-scheme: light` on the three light ones, so the scrollbars and native controls match.
 
 Token meanings:
 - `--base`: the colour layer under the glass.
@@ -127,7 +139,7 @@ glass: same as Orange light, shadow tint rgba(76,29,149,.16)
 --bad-bg: rgba(190,18,60,.08); --bad-border: rgba(190,18,60,.4); --bad-text: #9F1239;
 ```
 
-### Purple, dark (satin, pending OK)
+### Purple, dark (satin, approved)
 ```
 --base: radial-gradient(900px 620px at 8% -6%, #4A2799 0%, #4A279900 70%), radial-gradient(820px 600px at 92% 8%, #33197A 0%, #33197A00 70%), radial-gradient(900px 600px at 50% 110%, #24105A 0%, #24105A00 70%), #130A2C;
 --glass-bg: rgba(255,255,255,.055); --glass-border: rgba(255,255,255,.13); --sheen: rgba(255,255,255,.04);
@@ -142,6 +154,21 @@ glass: same as Orange light, shadow tint rgba(76,29,149,.16)
 --chip-border: rgba(255,255,255,.20); --chip-text: rgba(255,255,255,.86); --ph: #C9B8FF; --ph-text: #1A0E3A; --red-chip: #C9B8FF; --red-chip-text: #1A0E3A;
 --ok-bg: rgba(134,239,196,.08); --ok-border: rgba(134,239,196,.35); --ok-text: #86EFC4; --rail: #86EFC4; --link: #DDD3FF; --prompt-text: rgba(255,255,255,.92);
 --bad-bg: rgba(255,107,129,.10); --bad-border: rgba(255,138,160,.55); --bad-text: #FFB3C1;
+```
+
+### Sky, light (approved: baby sky blue glass, matte purple primary, soft black controls)
+```
+--base: radial-gradient(620px 520px at 6% 8%, #A9DDFF 0%, #A9DDFF00 70%), radial-gradient(760px 560px at 76% 2%, #8FD0FF 0%, #8FD0FF00 70%), radial-gradient(560px 460px at 96% 96%, #BBB0FF 0%, #BBB0FF00 70%), radial-gradient(680px 540px at 26% 104%, #C8ECFF 0%, #C8ECFF00 70%), #E2F4FF;
+glass: same as Orange light, shadow tint rgba(20,90,160,.16)
+--text: #0E1A2B; --text-2: rgba(14,26,43,.74); --text-3: rgba(14,26,43,.62); --label: #5B3FB5; --hair: rgba(14,26,43,.12);
+--well: rgba(255,255,255,.84); --well-border: rgba(14,26,43,.14); --well-text: #0E1A2B;
+--answer-bg / --card: as Orange light
+--primary: #6A4BC4; --primary-text: #FFFFFF;
+--ghost: rgba(255,255,255,.62); --ghost-border: rgba(14,26,43,.16); --ghost-text: #0E1A2B;
+--alarm: #33363F; --alarm-text: #FFFFFF;
+--chip-border: rgba(14,26,43,.18); --chip-text: #1E2A3C; --ph: #6A4BC4; --ph-text: #FFFFFF; --red-chip: #6A4BC4; --red-chip-text: #FFFFFF;
+--ok-bg: #33363F; --ok-text: #7DFFD0; --rail: #33363F; --link: #4B2FA6; --prompt-text: #0E1A2B;
+--bad-bg: #33363F; --bad-border: #FF8A8A; --bad-text: #FF9E9E;
 ```
 
 No orange anywhere in dark purple: Ramzi asked for purple only. Green (ok) and red (bad) stay in every family because they carry chain state, and a broken chain must never be told apart by hue alone (section 6, moment 5).
@@ -265,7 +292,16 @@ main  grid: minmax(0,1fr) 584px, gap 24, 24px margins, fills the rest of the vie
   - Give the model span a class (`class="model"`) so CSS does not rely on `nth-child`.
   - Show hashes short, `99124dd8…c3c644`, with the full value in `title` and in full inside the open details. The board uses short hashes. With today's code the full 64-character hashes print, which is correct but crowded.
 - **B5. Memory stat (optional).** Wrap "0 bytes sent." in `<b>` so it can lead.
-- **B6. Family switch (only if Ramzi chooses "both").** Add a toggle in the header that sets `document.documentElement.dataset.family` and keeps it in `localStorage`, inside a try/catch. The CSS in section 3 already supports it. Otherwise ship one family as a static attribute and add no script.
+- **B6. Theme switcher (required: Ramzi adopted all five).**
+  - **Markup in the header, between the wordmark and `#meta`:**
+    - A `<fieldset class="themes">` with a visually hidden `<legend>Colour theme</legend>`.
+    - Six options: Auto (orange, follows device), Orange dark, Orange light, Purple dark, Purple light and Sky. Use real radio inputs with labels, or buttons with `aria-pressed`.
+  - **Look:** each option is a 28 px round swatch drawn from that theme's `--base`, with a 2 px `var(--text)` ring when selected and a focus ring. The Auto swatch is split diagonally, orange dark and orange light. Keep them 44 px tall as touch targets, using padding around the 28 px swatch. Below 860 px the switcher moves to its own row under the header.
+  - **Behaviour** (in `app.js`, or better a new `theme.js` loaded with `<script type="module" src>`, so there is no inline script):
+    - Picking an option sets `document.documentElement.dataset.theme`, or removes it for Auto.
+    - It stores the choice in `localStorage` under `noai.theme`. Wrap every read and write in try/catch; a private window must still work.
+  - **Flash on load:** to avoid a wrong-theme flash, read the stored choice at the very top of the first module script. The CSP forbids an inline script in `<head>`, so a first paint in orange before the stored theme applies is acceptable.
+  - **Saved with the page, not the vault:** the theme choice is not sensitive and never touches the vault or the ledger.
 - **B7. Native dialogs (optional).** `confirm()` and `alert()` for forget, wipe, tamper-with-nothing and restore-with-nothing break the look in the video. Moving them to inline glass confirmations is a bigger change, so do it only if there is time.
 - **B8. Rehydrated values (optional).** In the answer, the real values put back on the device (for example the phone number) could carry a subtle underline and "restored on this device" as a title. That would make the round trip visible. It needs the rehydrate step to return which spans it replaced.
 
@@ -273,7 +309,7 @@ main  grid: minmax(0,1fr) 584px, gap 24, 24px margins, fills the rest of the vie
 
 1. `npm test`: all 37 pass.
 2. `npm run web`, then open http://127.0.0.1:7791 with the production CSP and the console open. It must stay empty.
-3. At 375 px and 1440 px, dark and light, in the shipping family, walk moments 1 to 7 with a test vault and "Load demo notes" (fictional data only). Include forcing a 503 from the relay, tamper, and restore.
+3. At 375 px and 1440 px, in all five themes plus Auto (both device modes), walk moments 1 to 7 with a test vault and "Load demo notes" (fictional data only). Include forcing a 503 from the relay, tamper, and restore.
 4. Test keyboard only: Tab reaches every control with a visible ring, and Enter works in `#pass` and `#q`.
 5. Check no horizontal scroll from 320 px to 1920 px.
 6. Check `prefers-reduced-motion`.

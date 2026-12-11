@@ -5,7 +5,7 @@
  *
  * What it does:
  *   - accepts one shape of request: a NOAI disclosure, with NOAI's own system
- *     prompt, an allowlisted Nemotron model and a bounded size. Anything else is
+ *     prompt, an allowlisted model (two Nemotrons, Kimi as the last backup) and a bounded size. Anything else is
  *     refused, so the key cannot be borrowed as a general purpose model proxy
  *   - forwards the exact bytes it received, unparsed and unchanged, so the
  *     sha256 on the owner's receipt is the sha256 of what reached Nebius
@@ -17,12 +17,12 @@
  * One handler for every host: Netlify functions, the local server in
  * relay/serve.mjs, and the container for Nebius Serverless.
  */
-import { DEFAULT_MODEL, FAST_MODEL, SYSTEM } from '../src/prompt.ts';
+import { BACKUP_MODEL, DEFAULT_MODEL, FAST_MODEL, SYSTEM } from '../src/prompt.ts';
 
 export const UPSTREAM = 'https://api.tokenfactory.nebius.com/v1/chat/completions';
 export const MAX_BODY_BYTES = 8000;
 export const MAX_TOKENS = 4096;
-const MODELS = new Set([DEFAULT_MODEL, FAST_MODEL]);
+const MODELS = new Set([DEFAULT_MODEL, FAST_MODEL, BACKUP_MODEL]);
 
 // Best effort per-client limit, per warm instance. The real ceiling is the
 // spending cap on the Nebius key itself, which the README tells you to set.

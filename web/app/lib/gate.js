@@ -110,13 +110,17 @@ export async function disclose(v, cfg, question, chunks, transport = httpTranspo
   let out;
   let model = cfg.model;
   let fellBack = false;
-  try {
-    out = await attempt(cfg.model);
-  } catch (e) {
-    if (!(e instanceof Unanswered) || !cfg.fallbackModel || cfg.fallbackModel === cfg.model) throw e;
-    model = cfg.fallbackModel;
-    fellBack = true;
-    out = await attempt(cfg.fallbackModel);
+  // main, then fallback, then backup: each tried once, only after the one before went unanswered
+  const chain = [cfg.model, cfg.fallbackModel, cfg.backupModel].filter((m, i, all) => m && all.indexOf(m) === i);
+  for (let i = 0; ; i++) {
+    model = chain[i];
+    fellBack = i > 0;
+    try {
+      out = await attempt(model);
+      break;
+    } catch (e) {
+      if (!(e instanceof Unanswered) || i === chain.length - 1) throw e;
+    }
   }
 
   // 6. rehydrate on device

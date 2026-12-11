@@ -27,7 +27,7 @@ const cfg = (root: string): GateConfig => ({
   root,
   baseUrl: 'https://api.tokenfactory.nebius.com/v1',
   apiKey: 'test-key',
-  model: 'nvidia/nemotron-3-super-120b-a12b',
+  model: 'nvidia/Nemotron-3.5-Super-VL',
   maxPayloadBytes: 8000,
   maxTokens: 4096,
 });
