@@ -1,0 +1,50 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.silentkeytechnologies/noai",
+  "title": "NOAI: answer questions about your life without the model seeing it",
+  "description": "A local encrypted vault your assistant can ask. Retrieval runs on your machine, names and numbers are redacted before anything leaves, and every disclosure is hashed, signed and chained so you can check it.",
+  "version": "0.4.0",
+  "websiteUrl": "https://noai-silentkey.netlify.app",
+  "repository": {
+    "url": "https://github.com/SilentKeyTech/noai",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "noai-mcp",
+      "version": "0.4.0",
+      "runtimeHint": "node",
+      "transport": {
+        "type": "streamable-http",
+        "url": "http://127.0.0.1:{NOAI_MCP_PORT}/mcp"
+      },
+      "environmentVariables": [
+        {
+          "name": "NOAI_PASSPHRASE",
+          "description": "The passphrase that unseals your vault. It never leaves the machine and is not stored.",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "NOAI_MCP_TOKEN",
+          "description": "Bearer token the client must present, at least 24 characters. Compared in constant time.",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "NOAI_MCP_PORT",
+          "description": "Port to listen on.",
+          "isRequired": false,
+          "default": "7792"
+        },
+        {
+          "name": "NOAI_MCP_HOST",
+          "description": "Interface to bind. Stays on 127.0.0.1 unless you change it.",
+          "isRequired": false,
+          "default": "127.0.0.1"
+        }
+      ]
+    }
+  ]
+}
