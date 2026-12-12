@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * The agent vault, from the owner's own terminal.
  *
@@ -16,6 +17,9 @@
  * A text secret is typed without echoing, or piped in. It is never taken from
  * the command line, where it would land in the shell's history.
  */
+// Installed from npm the user types the binary; in the checkout they use the npm script.
+const INVOKE = process.argv[1]?.includes('node_modules') ? 'noai-vault' : 'npm run vault --';
+
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
@@ -104,7 +108,7 @@ async function passphrase(): Promise<string> {
 }
 
 async function unlock(): Promise<OpenVault> {
-  if (!existsSync(vaultPathFor(root))) throw new Error(`No vault at ${vaultPathFor(root)}. Make one with: npm run vault -- init`);
+  if (!existsSync(vaultPathFor(root))) throw new Error(`No vault at ${vaultPathFor(root)}. Make one with: ${INVOKE} init`);
   return openVault(root, await passphrase());
 }
 
@@ -137,7 +141,7 @@ async function main(): Promise<void> {
     case 'add': {
       const [name] = words;
       const hosts = flags.get('host') ?? [];
-      if (!name || !hosts.length) throw new Error('Usage: npm run vault -- add <name> --host <host> [--host <host>...] [--in header,url,body] [--file <path>] [--replace]');
+      if (!name || !hosts.length) throw new Error(`Usage: ${INVOKE} add <name> --host <host> [--host <host>...] [--in header,url,body] [--file <path>] [--replace]`);
       const file = flags.get('file')?.[0];
       const v = await unlock();
       const value = file ? await readFile(file) : Buffer.from(await askHidden(`Value for ${name} (not shown): `), 'utf8');
@@ -159,7 +163,7 @@ async function main(): Promise<void> {
     case 'list': {
       const v = await unlock();
       const all = listSecrets(v);
-      if (!all.length) console.log('No secrets yet. Add one with: npm run vault -- add <name> --host <host>');
+      if (!all.length) console.log(`No secrets yet. Add one with: ${INVOKE} add <name> --host <host>`);
       for (const s of all) {
         console.log(`${placeholderFor(s.name, s.kind === 'file' ? 'base64' : undefined)}  ${s.kind}${s.fileName ? ` (${s.fileName})` : ''}, ${String(s.bytes)} bytes, to ${s.hosts.join(', ')}, in ${s.placements.join(', ')}, added ${s.addedAt.slice(0, 10)}`);
       }
@@ -168,7 +172,7 @@ async function main(): Promise<void> {
     }
     case 'remove': {
       const [name] = words;
-      if (!name) throw new Error('Usage: npm run vault -- remove <name>');
+      if (!name) throw new Error(`Usage: ${INVOKE} remove <name>`);
       const v = await unlock();
       console.log((await removeSecret(v, name)) ? `Removed ${name}. Its sealed entry is gone from the vault file.` : `There is no secret named ${name}.`);
       closeVault(v);
@@ -176,7 +180,7 @@ async function main(): Promise<void> {
     }
     case 'export': {
       const [name, out] = words;
-      if (!name || !out) throw new Error('Usage: npm run vault -- export <name> <path>');
+      if (!name || !out) throw new Error(`Usage: ${INVOKE} export <name> <path>`);
       if (existsSync(out)) throw new Error(`${out} already exists. Nothing was written.`);
       const v = await unlock();
       const value = revealSecret(v, name);
@@ -226,11 +230,11 @@ async function main(): Promise<void> {
       return;
     }
     case 'run': {
-      // npm run vault -- run --env STORE_PASSWORD=keystore_password --file KEYSTORE=play_upload_keystore -- gradlew.bat bundleRelease
+      // ${INVOKE} run --env STORE_PASSWORD=keystore_password --file KEYSTORE=play_upload_keystore -- gradlew.bat bundleRelease
       const cut = rest.indexOf('--');
       const own = parse(cut === -1 ? rest : rest.slice(0, cut));
       const [command, ...args] = cut === -1 ? [] : rest.slice(cut + 1);
-      if (!command) throw new Error('Usage: npm run vault -- run [--env VAR=secret]... [--file VAR=secret]... -- <command> [args...]');
+      if (!command) throw new Error(`Usage: ${INVOKE} run [--env VAR=secret]... [--file VAR=secret]... -- <command> [args...]`);
       const pairs = (key: string) =>
         Object.fromEntries(
           (own.flags.get(key) ?? []).map((p) => {
@@ -304,7 +308,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.error('npm run vault -- init | add <name> --host <host> [--in header,url,body] [--file <path>] | list | remove <name> | export <name> <path> | receipts | verify | run --env VAR=name --file VAR=name -- <command> | serve | token');
+      console.error(`${INVOKE} init | add <name> --host <host> [--in header,url,body] [--file <path>] | list | remove <name> | export <name> <path> | receipts | verify | run --env VAR=name --file VAR=name -- <command> | serve | token`);
       process.exitCode = 1;
   }
 }

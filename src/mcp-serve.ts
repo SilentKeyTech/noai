@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * NOAI's MCP server over Streamable HTTP (MCP 2025-11-25), one endpoint: /mcp.
  *

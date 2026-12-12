@@ -42,6 +42,17 @@ export interface GateConfig {
   maxTokens: number;
   /** tried once, with the same redacted passages, if the main model times out or fails */
   fallbackModel?: string;
+  /**
+   * A second provider, tried with the same redacted bytes only after the main
+   * provider has failed on both models. One supplier that cannot be replaced is
+   * the weak joint in a product whose claim is that you can check what happened.
+   * Its receipt names this host, so the tape still says exactly where the bytes
+   * went. Any OpenAI compatible endpoint works.
+   */
+  fallbackBaseUrl?: string;
+  fallbackApiKey?: string;
+  /** the model to ask on the second provider, which names models differently */
+  fallbackProviderModel?: string;
   /** how long to wait for the main model before falling back, in ms */
   timeoutMs?: number;
 }
@@ -55,6 +66,13 @@ export function configFromEnv(root: string): GateConfig {
     maxPayloadBytes: Number(process.env.NOAI_MAX_PAYLOAD ?? 8000),
     maxTokens: Number(process.env.NOAI_MAX_TOKENS ?? 4096),
     fallbackModel: process.env.NOAI_FALLBACK_MODEL ?? FAST_MODEL,
+    ...(process.env.NOAI_FALLBACK_API_KEY
+      ? {
+          fallbackBaseUrl: process.env.NOAI_FALLBACK_BASE_URL ?? 'https://api.otari.ai/api/v1',
+          fallbackApiKey: process.env.NOAI_FALLBACK_API_KEY,
+          ...(process.env.NOAI_FALLBACK_PROVIDER_MODEL ? { fallbackProviderModel: process.env.NOAI_FALLBACK_PROVIDER_MODEL } : {}),
+        }
+      : {}),
     timeoutMs: Number(process.env.NOAI_TIMEOUT_MS ?? 45000),
   };
 }
@@ -685,19 +703,26 @@ export async function disclose(
   }
   const red = prepareDisclosure(question, chunks, known);
   const disclosed = red.disclosed;
-  const url = `${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`;
+  const completionsUrl = (base: string) => `${base.replace(/\/$/, '')}/chat/completions`;
+  const url = completionsUrl(cfg.baseUrl);
+  /** where one attempt sends, and as what. The receipt names the host it used. */
+  type Target = { url: string; apiKey: string; model: string };
+  const main = (model: string): Target => ({ url, apiKey: cfg.apiKey, model });
+  const second: Target | null = cfg.fallbackBaseUrl && cfg.fallbackApiKey
+    ? { url: completionsUrl(cfg.fallbackBaseUrl), apiKey: cfg.fallbackApiKey, model: cfg.fallbackProviderModel ?? cfg.model }
+    : null;
 
   // 5. receipt, signed and chained. Every attempt that sent bytes gets one,
   // answered or not: an unanswered disclosure is still a disclosure.
-  const receiptFor = async (model: string, body: string, text: string, usage: DisclosureReceipt['usage'], outcome?: 'timeout' | 'error') => {
+  const receiptFor = async (target: Target, body: string, text: string, usage: DisclosureReceipt['usage'], outcome?: 'timeout' | 'error') => {
     const receipt: DisclosureReceipt = {
       version: 1,
       kind: 'noai.disclosure',
       statement: 'This device sent exactly the payload whose hash is below, and nothing else, to the named model.',
       receiptId: newId(),
       at: new Date().toISOString(),
-      endpoint: new URL(url).host,
-      model,
+      endpoint: new URL(target.url).host,
+      model: target.model,
       payloadHash: sha256(body),
       payloadBytes: Buffer.byteLength(body, 'utf8'),
       sources: chunks.map((c) => ({ noteId: c.noteId, chunk: c.index, chunkHash: sha256(c.text) })),
@@ -715,7 +740,8 @@ export async function disclose(
     return { signed, entry };
   };
 
-  const attempt = async (model: string) => {
+  const attempt = async (target: Target) => {
+    const { model } = target;
     const body = requestBody(model, cfg.maxTokens, disclosed);
     // 2. budget, checked before any byte leaves
     const payloadBytes = Buffer.byteLength(body, 'utf8');
@@ -728,23 +754,23 @@ export async function disclose(
     let res: Awaited<ReturnType<Transport>>;
     let text: string;
     try {
-      res = await transport(url, {
+      res = await transport(target.url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.apiKey}` },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${target.apiKey}` },
         body,
         signal: controller.signal,
       });
       text = await res.text();
     } catch (e) {
       const timedOut = controller.signal.aborted;
-      await receiptFor(model, body, '', null, timedOut ? 'timeout' : 'error');
+      await receiptFor(target, body, '', null, timedOut ? 'timeout' : 'error');
       throw new Unanswered(timedOut ? `${model} did not answer within ${String(cfg.timeoutMs)} ms` : `${model} could not be reached: ${e instanceof Error ? e.message : String(e)}`, timedOut ? 'timeout' : 'error');
     } finally {
       if (timer) clearTimeout(timer);
     }
     if (!res.ok) {
-      await receiptFor(model, body, text, null, 'error');
-      const msg = `Token Factory returned ${String(res.status)}: ${text.slice(0, 300)}`;
+      await receiptFor(target, body, text, null, 'error');
+      const msg = `${new URL(target.url).host} returned ${String(res.status)}: ${text.slice(0, 300)}`;
       // A request the provider refused as malformed will fail on any model, so only retry what may be transient.
       if (res.status === 429 || res.status >= 500) throw new Unanswered(msg, 'error');
       throw new Error(msg);
@@ -754,7 +780,7 @@ export async function disclose(
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     const usage = json.usage ? { promptTokens: json.usage.prompt_tokens ?? 0, completionTokens: json.usage.completion_tokens ?? 0 } : null;
-    const { signed, entry } = await receiptFor(model, body, text, usage);
+    const { signed, entry } = await receiptFor(target, body, text, usage);
     const choice = json.choices?.[0];
     const rawAnswer = stripThinking(choice?.message?.content ?? '');
     // A truncated reply from a reasoning model is often raw thinking with no </think>.
@@ -766,16 +792,26 @@ export async function disclose(
     return { rawAnswer, signed, entry };
   };
 
+  // Same redacted bytes every time. The main model, then the fast model on the
+  // same provider, then the second provider if one is configured. Each attempt
+  // that sent bytes leaves its own receipt naming the host it sent them to.
+  const ladder: Target[] = [main(cfg.model)];
+  if (cfg.fallbackModel && cfg.fallbackModel !== cfg.model) ladder.push(main(cfg.fallbackModel));
+  if (second) ladder.push(second);
+
   let out: Awaited<ReturnType<typeof attempt>>;
   let model = cfg.model;
   let fellBack = false;
-  try {
-    out = await attempt(cfg.model);
-  } catch (e) {
-    if (!(e instanceof Unanswered) || !cfg.fallbackModel || cfg.fallbackModel === cfg.model) throw e;
-    model = cfg.fallbackModel;
-    fellBack = true;
-    out = await attempt(cfg.fallbackModel);
+  for (let i = 0; ; i++) {
+    const target = ladder[i]!;
+    try {
+      out = await attempt(target);
+      model = target.model;
+      fellBack = i > 0;
+      break;
+    } catch (e) {
+      if (!(e instanceof Unanswered) || i === ladder.length - 1) throw e;
+    }
   }
 
   // 6. rehydrate on device
