@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * npm run staff -- add <name> [--admin]   (an admin's password comes from NOAI_ADMIN_PASSWORD)
  * npm run staff -- list
@@ -6,6 +7,9 @@
  *
  * A token is printed once, when the person is added. It is not stored.
  */
+// Installed from npm the user types the binary; in the checkout they use the npm script.
+const INVOKE = process.argv[1]?.includes('node_modules') ? 'noai-staff' : 'npm run staff --';
+
 import { noaiHome } from './home.ts';
 import { accessOf, addStaff, readStaff, revokeStaff, setAccess, type StaffRecord } from './staff.ts';
 
@@ -20,7 +24,7 @@ const describe = (s: StaffRecord): string => {
 async function main(): Promise<void> {
   switch (cmd) {
     case 'add': {
-      if (!name) throw new Error('Who? npm run staff -- add <name> [--admin]');
+      if (!name) throw new Error(`Who? ${INVOKE} add <name> [--admin]`);
       const admin = flags.includes('--admin');
       const { token } = await addStaff(root, name, admin ? 'admin' : 'staff', process.env.NOAI_ADMIN_PASSWORD);
       console.log(`${name} added${admin ? ' as an admin (can read the receipts page)' : ''}.`);
@@ -33,12 +37,12 @@ async function main(): Promise<void> {
       return;
     }
     case 'revoke': {
-      if (!name) throw new Error('Who? npm run staff -- revoke <name>');
+      if (!name) throw new Error(`Who? ${INVOKE} revoke <name>`);
       console.log((await revokeStaff(root, name)) ? `${name} revoked. Their token stops working on their next call.` : `${name} is not an active person.`);
       return;
     }
     case 'set': {
-      if (!name) throw new Error('Who? npm run staff -- set <name> [--pause | --resume] [--models a,b | --all-models] [--hide-real | --show-real]');
+      if (!name) throw new Error(`Who? ${INVOKE} set <name> [--pause | --resume] [--models a,b | --all-models] [--hide-real | --show-real]`);
       const patch: Parameters<typeof setAccess>[2] = {};
       if (flags.includes('--pause')) patch.paused = true;
       if (flags.includes('--resume')) patch.paused = false;
@@ -57,7 +61,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      throw new Error('npm run staff -- add <name> [--admin] | list | revoke <name> | set <name> [options]');
+      throw new Error(`${INVOKE} add <name> [--admin] | list | revoke <name> | set <name> [options]`);
   }
 }
 

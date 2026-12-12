@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify | serve
  *

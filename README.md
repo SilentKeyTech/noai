@@ -6,9 +6,15 @@
 
 Pronounced No Eye. A personal AI that answers questions about your private life without the model ever seeing it.
 
+```
+npm i noai-mcp
+```
+
 **Live demo (fictional data):** https://noai-silentkey.netlify.app
 
-Built for the Nebius x NVIDIA Global AI Hackathon, Personal AI track, by Silent Key Technologies. Runs on **NVIDIA Nemotron 3 Super** served by **Nebius Token Factory**.
+Four commands: `noai` (ask, remember, import), `noai-mcp` (MCP server, so your
+assistant can use your vault), `noai-vault` (secrets for scripts and CI) and
+`noai-staff`. Apache-2.0. Node 22.18 or newer.
 
 ## The problem
 
