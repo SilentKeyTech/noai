@@ -267,7 +267,7 @@ describe('V4 secrets are scrubbed from everything handed back', () => {
       sent.push(init.body);
       return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'It is in your vault [P1].' }, finish_reason: 'stop' }], usage: null }) };
     };
-    const cfg: GateConfig = { root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test', model: 'nvidia/nemotron-3-super-120b-a12b', maxPayloadBytes: 8000, maxTokens: 512 };
+    const cfg: GateConfig = { root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test', model: 'nvidia/Nemotron-3.5-Super-VL', maxPayloadBytes: 8000, maxTokens: 512 };
     await ask(v, cfg, 'what is my github token for the noai repo', 3, transport, null);
     assert.equal(sent.length, 1);
     assert.match(sent[0] as string, /noai repo/, 'the note itself was sent');

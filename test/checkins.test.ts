@@ -66,7 +66,7 @@ describe('check-ins', () => {
       sent.push(init.body);
       throw new Error('the model was called');
     };
-    const cfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/nemotron-3-super-120b-a12b', maxTokens: 512, maxPayloadBytes: 8000 };
+    const cfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/Nemotron-3.5-Super-VL', maxTokens: 512, maxPayloadBytes: 8000 };
 
     const said = await respond(v, cfg, 'Maya took her inhaler', { transport });
     assert.equal(said.kind, 'checkin');

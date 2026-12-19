@@ -22,7 +22,7 @@ after(async () => {
 });
 
 function cfg(root: string): GateConfig {
-  return { root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test-key', model: 'nvidia/nemotron-3-super-120b-a12b', maxPayloadBytes: 8000, maxTokens: 512 };
+  return { root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test-key', model: 'nvidia/Nemotron-3.5-Super-VL', maxPayloadBytes: 8000, maxTokens: 512 };
 }
 
 /** Stand-in for Token Factory that records exactly what it was sent. */

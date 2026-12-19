@@ -771,8 +771,9 @@ export async function disclose(
     if (!res.ok) {
       await receiptFor(target, body, text, null, 'error');
       const msg = `${new URL(target.url).host} returned ${String(res.status)}: ${text.slice(0, 300)}`;
-      // A request the provider refused as malformed will fail on any model, so only retry what may be transient.
-      if (res.status === 429 || res.status >= 500) throw new Unanswered(msg, 'error');
+      // A request the provider refused as malformed will fail on any model, so only retry what may be transient,
+      // and a 404: a model the provider has retired fails on that model alone, and the next one may still answer.
+      if (res.status === 404 || res.status === 429 || res.status >= 500) throw new Unanswered(msg, 'error');
       throw new Error(msg);
     }
     const json = JSON.parse(text) as {

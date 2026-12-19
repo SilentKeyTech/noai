@@ -6,8 +6,8 @@
 import { type RedactOptions, redactAll } from './redact.ts';
 import type { Chunk } from './types.ts';
 
-export const DEFAULT_MODEL = 'nvidia/nemotron-3-super-120b-a12b';
-export const FAST_MODEL = 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B';
+export const DEFAULT_MODEL = 'nvidia/Nemotron-3.5-Super-VL';
+export const FAST_MODEL = 'nvidia/Nemotron-3_5-Lightning';
 
 export const SYSTEM = [
   'You are NOAI, a private assistant. You only see the passages below, chosen and redacted on the owner\'s device.',

@@ -88,11 +88,12 @@ export async function disclose(v, cfg, question, chunks, transport = httpTranspo
       if (timer) clearTimeout(timer);
     }
     if (!res.ok) {
-      // The relay refused before forwarding (4xx other than 429): nothing reached the model, but
-      // the bytes did leave this page, so they are receipted all the same.
+      // The relay refused before forwarding (4xx other than 404 and 429): nothing reached the model, but
+      // the bytes did leave this page, so they are receipted all the same. A 404 is the provider saying
+      // this model is gone, which the next model may not share, so it falls back like a 429 or 5xx.
       await receiptFor(model, body, text, null, 'error');
       const msg = `The relay returned ${res.status}: ${text.slice(0, 300)}`;
-      if (res.status === 429 || res.status >= 500) throw new Unanswered(msg, 'error');
+      if (res.status === 404 || res.status === 429 || res.status >= 500) throw new Unanswered(msg, 'error');
       throw new Error(msg);
     }
     const json = JSON.parse(text);

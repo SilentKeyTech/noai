@@ -26,7 +26,7 @@ Build both families as tokens (section 3) so the choice is one attribute on `<ht
 - Style, do not rename, the classes app.js generates: `hidden answer err kept tag forget notes verdict ok bad card broken top chips chip red hash dim`.
 - 320 to 1920 px with no horizontal scroll. Dark by default, light under `prefers-color-scheme: light`. WCAG AA text, a visible focus ring on every control, `prefers-reduced-motion` respected, a real `<label>` on every input.
 - Budget for everything added: under 150 KB. This design uses the system font stack and about 3 KB of SVG, so it is far under.
-- Names exactly: NOAI, NVIDIA Nemotron 3 Super, Nebius Token Factory, Silent Key Technologies.
+- Names exactly: NOAI, NVIDIA Nemotron 3.5 Super, Nebius Token Factory, Silent Key Technologies.
 - Copy stays inside README "What is proven, and what is not". The model sees the redacted passages; never say or imply otherwise.
 
 ## 2. Brand files to write in `web/app/brand/`
