@@ -147,6 +147,24 @@ npx @modelcontextprotocol/inspector --cli http://127.0.0.1:7792/mcp --transport 
 
 The server listens on 127.0.0.1 by default and every request needs the bearer token. An `Origin` header is refused unless listed in `NOAI_MCP_ALLOWED_ORIGINS`. To reach it from a hosted assistant, put it behind an HTTPS tunnel you control (`NOAI_MCP_HOST`, `NOAI_MCP_PORT`); the vault, the keys and the ledger stay on your machine.
 
+### The privacy gate as MCP tools
+
+Any agent can use NOAI's gate on its own text, not only on the vault. Start the server with `NOAI_MCP_TOOLS=gate` and it offers four tools:
+
+- `redact_text` takes a text and gives back the same text with private values swapped for placeholders, for example `Call Sami Haddad on +961 3 123 456.` becomes `Call [PERSON_1] on [PHONE_1].` The agent sends that to whichever model it likes. This tool sends nothing to any model. It also returns a handle, and the redacted text is signed into the receipt chain.
+- `restore_text` takes the model's reply and the handle and puts the real values back. A handle only knows the values from its own `redact_text` call, only works in the MCP session that made it, and expires after an hour. The map behind it is held in the server's memory and never written to disk.
+- `verify_receipt` checks one receipt by number or id: the Ed25519 signature, its chain entry, the whole chain, and, if you pass the text, that this exact text is what the receipt signs. It returns no vault content.
+- `verify_disclosures` checks the whole chain, as above.
+
+```bash
+NOAI_MCP_TOOLS=gate npm run mcp      # redact_text, restore_text, verify_receipt, verify_disclosures
+NOAI_MCP_TOOLS=all npm run mcp       # every tool: notes, agent vault and gate
+```
+
+Each text is capped at 32 KB, and a vault secret that turns up in a text is blanked on the way in and on the way out. The tests are in `test/mcp.test.ts` (suite `mcp privacy gate`): what is redacted, that nothing goes to a model, that the receipt hash equals the sha256 of the redacted text, that a handle fails in another session, that a secret never comes back, and that an edited chain entry fails `verify_receipt`.
+
+What the gate does not do: it protects the model the agent sends the redacted text to, not the agent itself. The agent wrote the original text, so it already holds those values, and `restore_text` hands them back to it. The redactor is the same one described in [What is proven, and what is not](#what-is-proven-and-what-is-not), with the same limits.
+
 ## NOAI+: the company gateway
 
 **It delivers what it cannot see.** NOAI+ is NOAI for business. The AI writes the answer. NOAI+ hides the names before they leave the company's machine and puts them back when the answer returns.
@@ -311,6 +329,7 @@ Proven by the code and the tests:
 - Saving a memory sends nothing and writes no receipt (test: `saving a memory sends nothing, writes no ledger entry, and seals it`).
 - Through the company gateway, redacted values never appear in the body forwarded to the provider, and the receipt hash equals the sha256 of that body (tests: `test/gateway.test.ts`).
 - An MCP client receives the answer only, with private values still placeholders, and the handover is signed into the same chain as the model call (tests: `test/mcp.test.ts`).
+- Through the MCP gate tools, `redact_text` sends nothing to any model, its receipt hash equals the sha256 of the redacted text it returns, `restore_text` works only with a handle from the same session, and `verify_receipt` fails once the chain entry is edited (tests: `mcp privacy gate` in `test/mcp.test.ts`).
 - When the model asks to remember something, it only ever saw placeholders. The real values are put back and sealed on device (test: `keeps what the model asks to remember, with the real values put back on device`).
 
 - The agent vault: the API receives the real value, while the agent, the receipts, the ledger and the vault file never hold it in any common encoding. Requests to a host that was not allowed, over plain http, in a part of the request that was not allowed, or naming the host by placeholder are refused and send nothing, yet are still receipted. Echoes are blanked, editing or deleting a receipt breaks the chain, and a chain re-signed under another key names that key (tests: `test/vault.test.ts`).
