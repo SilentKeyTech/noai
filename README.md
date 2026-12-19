@@ -305,6 +305,7 @@ Proven by the code and the tests:
 - Redacted values never appear in the outbound body (same test). A name is hidden everywhere in one disclosure under one placeholder, so the question and the passages agree (test: `hides a name everywhere in one disclosure, under one placeholder, even when written short`).
 - A name the vault points at once, or holds as a contact, is hidden in a passage where nothing points at it, in English and Arabic, on the desktop and in the browser build (tests: `test/people.test.ts`).
 - Editing or deleting any ledger entry breaks verification at that entry (tests: `the ledger`).
+- Removing the newest entries from the end of both files leaves a shorter chain that still verifies on its own. `noai checkpoint <file>` signs the chain's current length and last hash; keep that file off the device, and `noai verify <file>` later reports COMPLETE or TRUNCATED against it. Without a checkpoint, `noai verify` says it cannot vouch for the end (tests: `test/checkpoint.test.ts`).
 - Verification needs only `receipts.jsonl` and `ledger.jsonl`. No vault, no account, no network.
 - Retrieval understands meaning, on device: "who is my doctor?" finds the note that says GP, which BM25 alone misses (test: `hybrid finds the GP for "doctor", and sends nothing from other notes`).
 - The embedding model is checked against a pinned SHA-256 before it runs, and refused if it does not match (test: `refuses a model file that does not match its pinned hash`).
