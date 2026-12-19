@@ -266,9 +266,10 @@ export interface CompleteVerdict extends Verdict {
 }
 
 /**
- * verifyLedger, plus a check against a checkpoint when there is one. `valid`
- * keeps its old meaning (the chain as found is intact); `completeness` says
- * separately whether the end of the chain can be vouched for.
+ * verifyLedger, plus a check against a checkpoint when there is one. Without
+ * a checkpoint, `valid` keeps its old meaning (the chain as found is intact).
+ * With one, a cut end or a checkpoint that fails also makes `valid` false, so a
+ * caller that reads only `valid` cannot miss it. `completeness` says why.
  */
 export function verifyLedgerComplete(entries: LedgerEntry[], receipts: SignedReceipt[], cp?: SignedCheckpoint | null): CompleteVerdict {
   const base = verifyLedger(entries, receipts);
@@ -282,6 +283,7 @@ export function verifyLedgerComplete(entries: LedgerEntry[], receipts: SignedRec
   }
   const out = (completeness: Completeness, reason: string, checkpointLength: number | null = cp.checkpoint?.length ?? null): CompleteVerdict => ({
     ...base,
+    valid: base.valid && completeness !== 'truncated' && completeness !== 'bad-checkpoint',
     completeness,
     checkpointLength,
     reason: `${base.reason} ${reason}`,

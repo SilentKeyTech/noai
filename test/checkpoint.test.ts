@@ -90,7 +90,7 @@ describe('a log cut short at the end', () => {
     const cp = await checkpoint(root, v);
     await cutEnd(root, 2);
     const verdict = verifyLedgerComplete(await readLedger(root), await readReceipts(root), cp);
-    assert.equal(verdict.valid, true);
+    assert.equal(verdict.valid, false);
     assert.equal(verdict.completeness, 'truncated');
     assert.match(verdict.reason, /removed from the end/);
   });
@@ -102,7 +102,7 @@ describe('a log cut short at the end', () => {
     await cutEnd(root, 2);
     for (let i = 10; i <= 12; i++) await append(root, receipt(v, i));
     const verdict = verifyLedgerComplete(await readLedger(root), await readReceipts(root), cp);
-    assert.equal(verdict.valid, true);
+    assert.equal(verdict.valid, false);
     assert.equal(verdict.completeness, 'truncated');
     assert.match(verdict.reason, /rewritten/);
   });
@@ -138,11 +138,15 @@ describe('a checkpoint', () => {
     const edited = structuredClone(cp);
     edited.checkpoint.length = 1;
     assert.equal(verifyCheckpoint(edited), false);
-    assert.equal(verifyLedgerComplete(await readLedger(root), await readReceipts(root), edited).completeness, 'bad-checkpoint');
+    const bad = verifyLedgerComplete(await readLedger(root), await readReceipts(root), edited);
+    assert.equal(bad.completeness, 'bad-checkpoint');
+    assert.equal(bad.valid, false);
     const other = newSigningPair();
     const foreign = makeCheckpoint(await readLedger(root), other.privateKey, b64(other.publicKey));
     assert.equal(verifyCheckpoint(foreign), true);
-    assert.equal(verifyLedgerComplete(await readLedger(root), await readReceipts(root), foreign).completeness, 'bad-checkpoint');
+    const alien = verifyLedgerComplete(await readLedger(root), await readReceipts(root), foreign);
+    assert.equal(alien.completeness, 'bad-checkpoint');
+    assert.equal(alien.valid, false);
   });
 
   it('does not vouch for a chain that is broken in the middle', async () => {
