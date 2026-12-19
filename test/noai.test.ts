@@ -278,9 +278,13 @@ describe('structure', () => {
     assert.deepEqual(offenders, []);
   });
 
-  it('shares crypto.ts byte for byte with BurnKey', { skip: !existsSync('C:/BurnKey/burnkey-core/src/crypto.ts') }, () => {
-    const ours = readFileSync(new URL('../src/crypto.ts', import.meta.url));
-    const theirs = readFileSync('C:/BurnKey/burnkey-core/src/crypto.ts');
+  // Line endings are normalised first: a Windows checkout can turn LF into
+  // CRLF, which changes the bytes on disk but not the code.
+  const burnkeyCrypto = process.env.BURNKEY_CRYPTO ?? 'C:/BurnKey/burnkey-core/src/crypto.ts';
+  it('shares crypto.ts with BurnKey, line for line', { skip: !existsSync(burnkeyCrypto) }, () => {
+    const lf = (path: string | URL) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+    const ours = lf(new URL('../src/crypto.ts', import.meta.url));
+    const theirs = lf(burnkeyCrypto);
     assert.equal(sha256(ours), sha256(theirs));
   });
 });
