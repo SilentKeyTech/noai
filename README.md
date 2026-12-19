@@ -1,5 +1,7 @@
 # NOAI
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/silentkeytech/noai)](https://m8ven.ai/mcp/silentkeytech/noai?s=readme)
+
 **It delivers what it cannot see.**
 
 *The AI writes the answer. NOAI hides the names before they leave your device and puts them back when the answer returns.*
