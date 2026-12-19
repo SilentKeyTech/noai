@@ -21,7 +21,7 @@ import { newId, scrub, sha256 } from './crypto.ts';
 import type { Embedder } from './embed.ts';
 import { type AgentRequest, type ForwardOptions, forwardWithSecrets, type GateConfig, GateRefused, httpTransport, type Transport } from './gate.ts';
 import { allSecretValues, listSecrets, placeholderFor, redactSecrets, reloadSecrets } from './secrets.ts';
-import { append, readLedger, readReceipts, signDisclosure, verifyLedger } from './ledger.ts';
+import { append, readLedger, readReceipts, signDisclosure, verifyLedger, verifyReceipt } from './ledger.ts';
 import { splitMemories } from './memory.ts';
 import { knownPeople } from './people.ts';
 import { redactAll, rehydrate } from './redact.ts';
@@ -42,14 +42,15 @@ export interface McpContext {
   /**
    * Which tools this server offers. 'notes' (the default) is the private memory,
    * 'vault' is the agent vault alone, for coding agents such as Claude Code,
-   * 'all' is both.
+   * 'gate' is the privacy gate on its own (redact, restore, verify a receipt),
+   * 'all' is every tool.
    */
   toolset?: Toolset;
   /** how vault requests leave; tests pass a stand-in transport here */
   forward?: ForwardOptions;
 }
 
-export type Toolset = 'notes' | 'vault' | 'all';
+export type Toolset = 'notes' | 'vault' | 'gate' | 'all';
 
 /** Who is on the other end, from its initialize request. Named on every receipt. */
 export interface McpSession {
@@ -146,14 +147,95 @@ export const VAULT_TOOLS = [
   },
 ] as const;
 
+/** Largest text redact_text or restore_text will take, in bytes. */
+export const GATE_MAX_BYTES = 32 * 1024;
+/** How long a redaction handle can be restored, and how many one session may hold. */
+export const GATE_HANDLE_TTL_MS = 60 * 60 * 1000;
+export const GATE_HANDLES_PER_SESSION = 32;
+
+export const GATE_TOOLS = [
+  {
+    name: 'redact_text',
+    title: 'Redact text before it reaches a model',
+    description:
+      "Replace the private values in a text (people's names, phone numbers, emails, IBANs, card numbers, national ids and the other kinds NOAI detects) with placeholders such as [PERSON_1] and [PHONE_1], on the owner's device. Send the returned text to any model instead of the original. This tool sends nothing to any model. The placeholder map stays in the NOAI process under the returned handle, so restore_text can put the values back into the model's reply. The redacted text is signed into the owner's receipt chain.",
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'The text to redact, at most 32 KB.' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'restore_text',
+    title: 'Restore placeholders in a model reply',
+    description:
+      'Put the real values back into a text that uses the placeholders from one earlier redact_text call, for example a model reply. Only the values from that call can come back, and only in the same MCP session that made it. Placeholders the handle does not know are left as they are. Handles expire after one hour.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        handle: { type: 'string', description: 'The handle redact_text returned.' },
+        text: { type: 'string', description: 'The text with placeholders, at most 32 KB.' },
+      },
+      required: ['handle', 'text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'verify_receipt',
+    title: 'Verify one receipt',
+    description:
+      "Check one receipt from the owner's chain by its number or id: that its Ed25519 signature holds, that its chain entry matches it, and whether the whole chain is intact. Pass text to also check that this exact text is what the receipt covers, for example the redacted text you sent to a model. Returns no vault content.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        receipt: { type: ['integer', 'string'], description: 'The receipt number in the chain, as redact_text returns it, or its receipt id.' },
+        text: { type: 'string', description: 'Optional. Text to compare against the hash the receipt signs.' },
+      },
+      required: ['receipt'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+] as const;
+
 const NOTE_TOOLS = ['ask_noai', 'remember', 'list_reminders', 'verify_disclosures'];
 const VAULT_ONLY = ['list_secrets', 'http_request', 'verify_disclosures'];
+const GATE_ONLY = ['redact_text', 'restore_text', 'verify_receipt', 'verify_disclosures'];
 
 export function toolsFor(set: Toolset = 'notes') {
-  const all = [...TOOLS, ...VAULT_TOOLS];
-  const names = set === 'notes' ? NOTE_TOOLS : set === 'vault' ? VAULT_ONLY : [...NOTE_TOOLS, 'list_secrets', 'http_request'];
+  const all = [...TOOLS, ...VAULT_TOOLS, ...GATE_TOOLS];
+  const names =
+    set === 'notes'
+      ? NOTE_TOOLS
+      : set === 'vault'
+        ? VAULT_ONLY
+        : set === 'gate'
+          ? GATE_ONLY
+          : [...NOTE_TOOLS, 'list_secrets', 'http_request', 'redact_text', 'restore_text', 'verify_receipt'];
   return names.map((n) => all.find((t) => t.name === n) as (typeof all)[number]);
 }
+
+type Handles = Map<string, { map: Map<string, string>; at: number }>;
+
+/**
+ * Placeholder maps from redact_text, per MCP session. They live in this
+ * process's memory only, are never written to disk, and go when the session
+ * goes, when they expire, or when a session holds too many.
+ */
+const handles = new WeakMap<McpSession, Handles>();
+
+function handlesOf(session: McpSession, now: number): Handles {
+  let h = handles.get(session);
+  if (!h) handles.set(session, (h = new Map()));
+  for (const [k, v] of h) if (now - v.at > GATE_HANDLE_TTL_MS) h.delete(k);
+  return h;
+}
+
+const GATE_INSTRUCTIONS =
+  "NOAI's privacy gate. Before you send text that may hold personal data to any model, call redact_text and send the redacted text instead. When the model replies, call restore_text with the same handle to put the real values back. Each redaction is signed into the owner's receipt chain; verify_receipt checks one receipt and verify_disclosures checks the whole chain.";
 
 const VAULT_INSTRUCTIONS =
   "NOAI holds the owner's API keys and credentials so that you never see them. Call list_secrets to see what exists, then use http_request with a placeholder such as {{secret:github_token}} where the value belongs. Never ask the owner to paste a secret into the chat, and never try to print, echo or decode one: responses are scrubbed of secrets and every use is signed and logged on the owner's device.";
@@ -296,6 +378,86 @@ async function callTool(ctx: McpContext, session: McpSession, name: string, args
       await receiptHandover(ctx.vault, root, session.client, handed, due.map((n) => ({ noteId: n.id, chunk: 0, chunkHash: sha256(n.body) })));
       return text(handed);
     }
+    case 'redact_text': {
+      const input = typeof args.text === 'string' ? args.text : '';
+      if (!input.trim()) return text('Nothing to redact.', true);
+      if (Buffer.byteLength(input, 'utf8') > GATE_MAX_BYTES) return text(`Text is over ${String(GATE_MAX_BYTES / 1024)} KB. Split it and redact each part.`, true);
+      // The owner's own list of people helps find names. The list itself is never handed over.
+      const red = redactAll([input], knownPeople(readNotes(ctx.vault)));
+      // A vault secret pasted into the text is blanked here, and again on the way out of restore_text.
+      const handed = scrubSecrets(ctx.vault, red.texts[0] ?? '');
+      const now = Date.now();
+      const h = handlesOf(session, now);
+      while (h.size >= GATE_HANDLES_PER_SESSION) h.delete(h.keys().next().value as string);
+      const handle = newId();
+      h.set(handle, { map: red.map, at: now });
+      const handover = await receiptHandover(ctx.vault, root, session.client, handed, []);
+      return {
+        content: [
+          { type: 'text', text: handed },
+          { type: 'text', text: `handle: ${handle}\nreceipt: #${String(handover.seq)}` },
+        ],
+        isError: false,
+        structuredContent: { redacted: handed, handle, counts: red.counts, receipt: handover.seq, receiptId: handover.receipt.receiptId },
+      };
+    }
+    case 'restore_text': {
+      const handle = typeof args.handle === 'string' ? args.handle : '';
+      const input = typeof args.text === 'string' ? args.text : '';
+      if (Buffer.byteLength(input, 'utf8') > GATE_MAX_BYTES) return text(`Text is over ${String(GATE_MAX_BYTES / 1024)} KB.`, true);
+      const entry = handlesOf(session, Date.now()).get(handle);
+      if (!entry) return text('Unknown or expired handle. A handle works only in the session that made it, for one hour.', true);
+      let restored = 0;
+      const out = input.replace(/\[[A-Z]+_\d+\]/g, (ph) => {
+        const v = entry.map.get(ph);
+        if (v === undefined) return ph;
+        restored++;
+        return v;
+      });
+      const handed = scrubSecrets(ctx.vault, out);
+      return {
+        ...text(handed),
+        structuredContent: { restored: handed, placeholdersRestored: restored, placeholdersLeft: [...handed.matchAll(/\[[A-Z]+_\d+\]/g)].length },
+      };
+    }
+    case 'verify_receipt': {
+      const want = args.receipt;
+      const entries = await readLedger(root);
+      const receipts = await readReceipts(root);
+      const bySeq = typeof want === 'number' || (typeof want === 'string' && /^\d+$/.test(want));
+      const entry = bySeq ? entries.find((e) => e.seq === Number(want)) : typeof want === 'string' ? entries.find((e) => e.receiptId === want) : undefined;
+      if (!entry) return text('No such receipt in the chain.', true);
+      const signed = receipts.find((r) => r.receipt.receiptId === entry.receiptId);
+      const signatureValid = !!signed && verifyReceipt(signed);
+      const matchesChain = !!signed && signed.signature === entry.signature;
+      const chain = verifyLedger(entries, receipts);
+      const textMatches = typeof args.text === 'string' ? sha256(args.text) === entry.payloadHash : null;
+      const valid = signatureValid && matchesChain && chain.valid && textMatches !== false;
+      const lines = [
+        `Receipt #${String(entry.seq)} (${entry.receiptId}), ${entry.at}, to ${entry.model}, ${String(entry.payloadBytes)} bytes`,
+        `Signature: ${signatureValid ? 'valid' : 'INVALID'}`,
+        `Chain entry: ${matchesChain ? 'matches' : 'DOES NOT MATCH'}`,
+        `Whole chain: ${chain.valid ? 'intact' : 'BROKEN'}. ${chain.reason}`,
+        ...(textMatches === null ? [] : [`Text: ${textMatches ? 'matches the signed hash' : 'DOES NOT match the signed hash'}`]),
+      ];
+      return {
+        ...text(lines.join('\n'), !valid),
+        structuredContent: {
+          valid,
+          seq: entry.seq,
+          receiptId: entry.receiptId,
+          at: entry.at,
+          to: entry.model,
+          payloadHash: entry.payloadHash,
+          payloadBytes: entry.payloadBytes,
+          signer: signed?.receipt.signer ?? null,
+          signatureValid,
+          matchesChain,
+          chainValid: chain.valid,
+          textMatches,
+        },
+      };
+    }
     case 'verify_disclosures': {
       const last = Math.min(20, Math.max(1, Number(args.last ?? 5) || 5));
       const entries = await readLedger(root);
@@ -329,7 +491,14 @@ export async function handleRpc(ctx: McpContext, session: McpSession | null, msg
         protocolVersion: (PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : LATEST_PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'noai', title: 'NOAI', version: '0.4.0' },
-        instructions: ctx.toolset === 'vault' ? VAULT_INSTRUCTIONS : ctx.toolset === 'all' ? `${INSTRUCTIONS} ${VAULT_INSTRUCTIONS}` : INSTRUCTIONS,
+        instructions:
+          ctx.toolset === 'vault'
+            ? VAULT_INSTRUCTIONS
+            : ctx.toolset === 'gate'
+              ? GATE_INSTRUCTIONS
+              : ctx.toolset === 'all'
+                ? `${INSTRUCTIONS} ${VAULT_INSTRUCTIONS} ${GATE_INSTRUCTIONS}`
+                : INSTRUCTIONS,
       });
     }
     case 'ping':

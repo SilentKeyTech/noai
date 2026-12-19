@@ -114,7 +114,7 @@ describe('an empty vault', () => {
     assert.equal((await handleApi(s, 'GET', '/connect', {})).status, 200);
   });
 
-  it('answers every MCP tool: no reminders, no secrets, an intact empty log, and a question with nothing to disclose', async () => {
+  it('answers every MCP tool: no reminders, no secrets, an intact empty log, an unknown receipt, and a question with nothing to disclose', async () => {
     const { root, v } = await empty();
     const nebius = fakeNebius('Nothing saved about that yet.');
     const ctx: McpContext = { vault: v, cfg: cfg(root), reveal: [], transport: nebius.transport, embedder: null, toolset: 'all' };
@@ -127,7 +127,7 @@ describe('an empty vault', () => {
     };
     const listed = await handleRpc(ctx, session, { jsonrpc: '2.0', id: ++id, method: 'tools/list' });
     assert.ok(listed && 'result' in listed);
-    assert.equal((listed.result as { tools: unknown[] }).tools.length, 6);
+    assert.equal((listed.result as { tools: unknown[] }).tools.length, 9);
 
     const reminders = await call('list_reminders');
     assert.deepEqual([reminders.content[0]!.text, reminders.isError], ['No upcoming reminders.', false]);
@@ -141,5 +141,9 @@ describe('an empty vault', () => {
     assert.equal(asked.content[0]!.text, 'Nothing saved about that yet.');
     assert.equal(asked.structuredContent?.passagesUsed, 0);
     assert.equal(nebius.sent.length, 1);
+    const noReceipt = await call('verify_receipt', { receipt: 99 });
+    assert.deepEqual([noReceipt.content[0]!.text, noReceipt.isError], ['No such receipt in the chain.', true]);
+    const noHandle = await call('restore_text', { handle: 'none', text: '[PERSON_1]' });
+    assert.equal(noHandle.isError, true);
   });
 });
