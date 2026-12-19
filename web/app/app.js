@@ -11,8 +11,8 @@ import { ingestText, newOnly, parsePdfText } from './lib/core/ingest.js';
 import { addNote, closeVault, createVault, forgetNote, openVault, readDisclosure, readNotes, readProfile, saveProfile, signerFingerprint, vaultExists } from './lib/vault.js';
 import { mountCompanion } from './companion.js';
 
-const MODEL = 'nvidia/nemotron-3-super-120b-a12b';
-const FAST_MODEL = 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B';
+const MODEL = 'nvidia/Nemotron-3.5-Super-VL';
+const FAST_MODEL = 'nvidia/Nemotron-3_5-Lightning';
 // The relay's host cuts a request off after its own limit, so the page gives up a little sooner and falls back.
 const cfg = { relayUrl: './api/chat', model: MODEL, fallbackModel: FAST_MODEL, timeoutMs: 25000, maxTokens: 4096, maxPayloadBytes: 8000 };
 const store = idbStore();
@@ -190,7 +190,7 @@ $('ask').onclick = async () => {
       pal.set('happy', 'happy', { sent: r.used, hid: Object.values(r.signed?.receipt?.redactions ?? {}).reduce((a, b) => a + b, 0) });
       const kept = [...r.remembered.map((m) => `Kept in your vault: ${esc(m.body)}`), ...r.reminders.map((m) => `Reminder set for ${esc(m.title)}: ${esc(m.body)}`)];
       $('answer').innerHTML = esc(r.answer).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') + kept.map((k) => `<div class="kept">${k}</div>`).join('');
-      const who = r.fellBack ? ' · <span class="fell">answered by Nemotron Nano, because Nemotron Super did not answer in time</span>' : '';
+      const who = r.fellBack ? ' · <span class="fell">answered by Nemotron Lightning, because Nemotron Super did not answer</span>' : '';
       $('stats').innerHTML = `${r.used} passage${r.used === 1 ? '' : 's'} disclosed · chosen by ${r.retriever === 'hybrid' ? 'BM25 + on-device embeddings' : 'BM25'}${r.skill ? ` · skill: ${esc(SKILLS[r.skill].label.toLowerCase())}` : ''} · receipt #${r.entry.seq} · ${r.ms} ms round trip${who}`;
     }
     if (spoken) {

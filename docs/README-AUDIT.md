@@ -11,7 +11,7 @@ Line numbers are those of README.md before the edits; the edits change no line c
 | Line | Claim | Verdict | Evidence | Change |
 |---|---|---|---|---|
 | 5 | Live demo at noai-silentkey.netlify.app | unverifiable | needs the network | |
-| 7 | Runs on NVIDIA Nemotron 3 Super served by Nebius Token Factory | true | `src/prompt.ts:9` DEFAULT_MODEL `nvidia/nemotron-3-super-120b-a12b`; `src/gate.ts:52` baseUrl `https://api.tokenfactory.nebius.com/v1` | |
+| 7 | Runs on NVIDIA Nemotron 3.5 Super served by Nebius Token Factory | true | `src/prompt.ts:9` DEFAULT_MODEL `nvidia/Nemotron-3.5-Super-VL`; `src/gate.ts:52` baseUrl `https://api.tokenfactory.nebius.com/v1` | |
 | 7 | Built for the Nebius x NVIDIA hackathon by Silent Key Technologies | unverifiable | external event | |
 | 16 | Vault is AES-256-GCM, key from the passphrase | true | `src/crypto.ts:20` CIPHER `aes-256-gcm`; `:58` scryptSync(passphrase) | |
 | 18 | Retrieval is BM25 plus MiniLM embeddings as WASM, nothing hosted | true | `src/retrieve.ts:5,111`; `src/embed.ts:3-5,53` onnxruntime-web, local files | |
@@ -50,7 +50,7 @@ Line numbers are those of README.md before the edits; the edits change no line c
 | 56 | Three skills: draft a message, set a reminder, summarise a bill; a task line is added, the system prompt never changes | true | `src/skills.ts:25,32,39` ids draft, remind, bill; `:6-7,58-60`; `test/skills.test.ts:53,66` | |
 | 56 | A bill summary sends the bill with its IBAN replaced and none of your notes | true | `test/skills.test.ts:80` | |
 | 56 | A reminder comes back with a date, real values put back, sealed into the vault | true | `test/skills.test.ts:91` | |
-| 58 | Timeout, 429 or 5xx sends the same passages once to Nemotron 3 Nano; every attempt that sent bytes is receipted | true | `src/gate.ts:57` FAST_MODEL; `:525` 429 or >= 500; `:544-556` one retry; `test/skills.test.ts:106,123` | |
+| 58 | Timeout, 404, 429 or 5xx sends the same passages once to Nemotron 3.5 Lightning; every attempt that sent bytes is receipted | true | `src/gate.ts:57` FAST_MODEL; `:525` 429 or >= 500; `:544-556` one retry; `test/skills.test.ts:106,123` | |
 
 ### Voice (lines 60 to 66)
 
@@ -212,15 +212,15 @@ Line numbers are those of README.md before the edits; the edits change no line c
 | 249 | `npm test  # 115 tests` | false | `npm test`: 240 tests, 238 pass, 2 skipped without the model | Now says 240 |
 | 250 | `npm run serve` on http://127.0.0.1:7788 | true | `src/server.ts:16,128` | |
 | 257-260 | `noai -- init`, `seed`, `ask`, `verify` | true | `src/cli.ts:27,33,84,105` | |
-| 263 | Defaults: `NOAI_MODEL` nemotron-3-super-120b-a12b, `NOAI_MAX_PAYLOAD` 8000, `NOAI_MAX_TOKENS` 4096, `NOAI_HOME` ./.noai, `NOAI_PORT` 7788 | true | `src/gate.ts:54-56`; `src/home.ts:5`; `src/server.ts:16` | |
+| 263 | Defaults: `NOAI_MODEL` Nemotron-3.5-Super-VL, `NOAI_MAX_PAYLOAD` 8000, `NOAI_MAX_TOKENS` 4096, `NOAI_HOME` ./.noai, `NOAI_PORT` 7788 | true | `src/gate.ts:54-56`; `src/home.ts:5`; `src/server.ts:16` | |
 
 ### How we used Nebius and NVIDIA (lines 265 to 271)
 
 | Line | Claim | Verdict | Evidence | Change |
 |---|---|---|---|---|
-| 267 | Model id `nvidia/nemotron-3-super-120b-a12b` | true | `src/prompt.ts:9` | |
+| 267 | Model id `nvidia/Nemotron-3.5-Super-VL` | true | `src/prompt.ts:9` | |
 | 267 | Benchmark of four tiers, about one second, about USD 0.0001 per answer | unverifiable | measured on the network | |
-| 267 | Nemotron 3 Nano 30B is the tested fast fallback | true | `src/prompt.ts:10`; `test/skills.test.ts:105-135` | |
+| 267 | Nemotron 3.5 Lightning is the tested fast fallback | true | `src/prompt.ts:10`; `test/skills.test.ts:105-135` | |
 | 268 | OpenAI compatible endpoint, one plain `fetch`, no SDK, one file | true | `src/gate.ts:66`; no SDK in `package.json`; today four `fetch(` call sites, all in `src/gate.ts` | |
 | 269 | Hosted embedding model not used | true | `src/embed.ts:3` | |
 | 271 | `FEEDBACK.md` | true | file exists | |
@@ -242,8 +242,8 @@ Line numbers are those of README.md before the edits; the edits change no line c
 |---|---|---|---|---|
 | 3 | Final, 26 Sep 2026 | true | `git log`: `7e6739d 2026-09-26 README and feedback, final for submission` | |
 | 7 | Chat completions at `https://api.tokenfactory.nebius.com/v1` | true | `src/gate.ts:52` | |
-| 8 | `nvidia/nemotron-3-super-120b-a12b` answers every question | true | `src/prompt.ts:9`; `src/gate.ts:54` | |
-| 9 | `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B` is the fallback on timeout, 429 or 5xx; once; both attempts receipted | true | `src/prompt.ts:10`; `src/gate.ts:525,544-556`; `test/skills.test.ts:106` | |
+| 8 | `nvidia/Nemotron-3.5-Super-VL` answers every question | true | `src/prompt.ts:9`; `src/gate.ts:54` | |
+| 9 | `nvidia/Nemotron-3_5-Lightning` is the fallback on timeout, 404, 429 or 5xx; once; both attempts receipted | true | `src/prompt.ts:10`; `src/gate.ts:525,544-556`; `test/skills.test.ts:106` | |
 | 10 | Also benchmarked Ultra 550B and 3.5 Lightning | unverifiable | measurement | |
 | 14 | Key worked on the first call, 20 Sep 2026 | unverifiable | measurement | |
 | 15 | `GET /v1/models` returned 24 models in 0.70 s | unverifiable | measurement | |

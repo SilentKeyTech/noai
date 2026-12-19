@@ -33,7 +33,7 @@ async function empty(): Promise<{ root: string; v: Awaited<ReturnType<typeof cre
   return { root, v: await createVault(root, PASS) };
 }
 
-const cfg = (root: string): GateConfig => ({ root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test', model: 'nvidia/nemotron-3-super-120b-a12b', maxPayloadBytes: 8000, maxTokens: 512 });
+const cfg = (root: string): GateConfig => ({ root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test', model: 'nvidia/Nemotron-3.5-Super-VL', maxPayloadBytes: 8000, maxTokens: 512 });
 
 function fakeNebius(reply: string): { transport: Transport; sent: string[] } {
   const sent: string[] = [];
