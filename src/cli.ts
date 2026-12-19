@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
- * noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify | serve
+ * noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify [checkpoint] | checkpoint [out] | serve
  *
  * The passphrase comes from NOAI_PASSPHRASE. The Nebius key from NEBIUS_API_KEY
  * (npm scripts load .env, which is gitignored).
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { ask, remember } from './agent.ts';
 import { configFromEnv } from './gate.ts';
+import { scrub } from './crypto.ts';
 import { importFile } from './importer.ts';
 import { noaiHome } from './home.ts';
 import { knownPeople } from './people.ts';
-import { readLedger, readReceipts, verifyLedger } from './ledger.ts';
-import { addNote, closeVault, createVault, openVault, readNotes, signerFingerprint } from './vault.ts';
+import { makeCheckpoint, readLedger, readReceipts, type SignedCheckpoint, verifyLedgerComplete } from './ledger.ts';
+import { addNote, closeVault, createVault, openVault, readNotes, signerFingerprint, unwrapPrivateKey } from './vault.ts';
 
 const [cmd, ...args] = process.argv.slice(2);
 const root = noaiHome();
@@ -104,9 +105,26 @@ async function main(): Promise<void> {
       return;
     }
     case 'verify': {
-      const verdict = verifyLedger(await readLedger(root), await readReceipts(root));
-      console.log(`${verdict.valid ? 'VALID' : 'BROKEN'}: ${verdict.reason}`);
-      process.exitCode = verdict.valid ? 0 : 1;
+      // noai verify [checkpoint.json]: with a checkpoint kept elsewhere, also checks that nothing was cut from the end.
+      const cpFile = args[0];
+      const cp = cpFile ? (JSON.parse(await readFile(cpFile, 'utf8')) as SignedCheckpoint) : null;
+      const verdict = verifyLedgerComplete(await readLedger(root), await readReceipts(root), cp);
+      console.log(`${verdict.valid ? 'VALID' : 'BROKEN'}${cp ? `, ${verdict.completeness.toUpperCase()}` : ''}: ${verdict.reason}`);
+      process.exitCode = verdict.valid && (!cp || verdict.completeness === 'complete') ? 0 : 1;
+      return;
+    }
+    case 'checkpoint': {
+      // noai checkpoint [out.json]: sign the chain's current length and head. Keep the file away from this device.
+      const v = await openVault(root, passphrase());
+      const pk = unwrapPrivateKey(v);
+      const cp = makeCheckpoint(await readLedger(root), pk, v.data.device.publicKey);
+      scrub(pk);
+      closeVault(v);
+      const json = `${JSON.stringify(cp, null, 2)}\n`;
+      if (args[0]) {
+        await writeFile(args[0], json, { mode: 0o600 });
+        console.log(`Checkpoint of ${String(cp.checkpoint.length)} entries written to ${args[0]}. Keep it somewhere this device cannot write.`);
+      } else process.stdout.write(json);
       return;
     }
     case 'serve': {
@@ -114,7 +132,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.error('noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify | serve');
+      console.error('noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify [checkpoint] | checkpoint [out] | serve');
       process.exitCode = 1;
   }
 }
