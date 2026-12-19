@@ -32,7 +32,7 @@ A personal assistant is only useful if it knows your life: your health notes, yo
                  1. redact    names, emails, phones, IDs, IBANs, cards, keys become [PERSON_1] etc.
                  2. budget    refuse anything over the byte ceiling
                  3. hash      sha256 of the exact bytes about to leave
-                 4. send  ──► NVIDIA Nemotron 3 Super on Nebius Token Factory
+                 4. send  ──► NVIDIA Nemotron 3.5 Super on Nebius Token Factory
                  5. receipt   Ed25519 signed, hash chained, sealed copy kept locally
                  6. rehydrate placeholders back to real values, on device
                       │
@@ -65,7 +65,7 @@ Hosting: `netlify.toml` publishes `web/app` with the relay as a function at `/ap
 
 Three reusable skills run through the same gate, redaction and receipts as any question: **draft a message**, **set a reminder** and **summarise a bill**. A skill adds a task line to the question and never changes the system prompt, so the relay's check still holds. A bill summary sends the bill with its IBAN replaced and none of your notes. A reminder comes back with a date, has its real values put back on the device, and is sealed into the vault.
 
-If Nemotron 3 Super does not answer in time, or returns 429 or a 5xx, the same redacted passages go once to Nemotron 3 Nano. Every attempt that sent bytes is receipted, answered or not.
+If Nemotron 3.5 Super does not answer in time, or returns 404, 429 or a 5xx, the same redacted passages go once to Nemotron 3.5 Lightning. Every attempt that sent bytes is receipted, answered or not.
 
 ## Voice
 
@@ -347,11 +347,11 @@ npm run noai -- ask "When is my brother's birthday and what is his number?"
 npm run noai -- verify
 ```
 
-Configuration, all optional: `NOAI_MODEL` (default `nvidia/nemotron-3-super-120b-a12b`), `NOAI_MAX_PAYLOAD` bytes (default 8000), `NOAI_MAX_TOKENS` (default 4096), `NOAI_HOME` (default `./.noai`), `NOAI_PORT` (default 7788).
+Configuration, all optional: `NOAI_MODEL` (default `nvidia/Nemotron-3.5-Super-VL`), `NOAI_MAX_PAYLOAD` bytes (default 8000), `NOAI_MAX_TOKENS` (default 4096), `NOAI_HOME` (default `./.noai`), `NOAI_PORT` (default 7788).
 
 ## How we used Nebius and NVIDIA
 
-- **NVIDIA Nemotron 3 Super 120B** (`nvidia/nemotron-3-super-120b-a12b`) answers every question. We picked it after benchmarking the four Nemotron tiers on Token Factory: it passed every case in about one second at about USD 0.0001 per answer. Nemotron 3 Nano 30B is the tested fast fallback.
+- **NVIDIA Nemotron 3.5 Super VL** (`nvidia/Nemotron-3.5-Super-VL`) answers every question, with **Nemotron 3.5 Lightning** (`nvidia/Nemotron-3_5-Lightning`) as the fast fallback. We first picked Nemotron 3 Super 120B after benchmarking the four Nemotron tiers on Token Factory: it passed every case in about one second at about USD 0.0001 per answer. Nebius retired it and Nemotron 3 Nano 30B from Serverless on 21 December 2026, and these are the replacements Nebius recommends.
 - **Nebius Token Factory** serves the model through an OpenAI compatible endpoint, so the gate is one plain `fetch` with no SDK, which keeps the network surface small enough to audit in one file.
 - **Deliberately not used:** the hosted embedding model. Embedding your notes on a server would disclose all of them, so retrieval stays on device.
 

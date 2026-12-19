@@ -35,7 +35,7 @@ after(async () => {
 });
 
 const PASS = 'a passphrase used only by this test';
-const cfg = (root: string): GateConfig => ({ root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test', model: 'nvidia/nemotron-3-super-120b-a12b', maxPayloadBytes: 8000, maxTokens: 4096 });
+const cfg = (root: string): GateConfig => ({ root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test', model: 'nvidia/Nemotron-3.5-Super-VL', maxPayloadBytes: 8000, maxTokens: 4096 });
 function capture(reply = 'ok [P1]'): { transport: Transport; sent: string[] } {
   const sent: string[] = [];
   const transport: Transport = async (_u, init) => {
@@ -174,7 +174,7 @@ describe('a name pointed at once is hidden everywhere', () => {
       const out = JSON.stringify({ choices: [{ message: { content: 'Paid by [PERSON_1]. [P1]' }, finish_reason: 'stop' }], usage: null });
       return { ok: true, status: 200, text: async () => out };
     };
-    const browserCfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/nemotron-3-super-120b-a12b', maxTokens: 4096, maxPayloadBytes: 8000 };
+    const browserCfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/Nemotron-3.5-Super-VL', maxTokens: 4096, maxPayloadBytes: 8000 };
     const r = (await webRespond(v, browserCfg, 'Who paid the deposit for the flat?', { transport, k: 1 })) as { answer: string };
     assert.ok(!sent[0]!.includes('Zorbek'), 'a name the vault knows left the browser');
     assert.match(r.answer, /Zorbek/);
