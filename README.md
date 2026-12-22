@@ -354,7 +354,7 @@ git clone https://github.com/SilentKeyTech/noai && cd noai
 npm install                     # the four runtime dependencies, plus typescript for dev
 npm run model                   # one time: fetch the 23 MB embedding model, hash checked
 echo NEBIUS_API_KEY=your_key > .env
-npm test                        # 413 tests, no network
+npm test                        # 489 tests, no network
 npm run serve                   # http://127.0.0.1:7788
 ```
 
@@ -384,7 +384,9 @@ Our honest feedback on both is in [FEEDBACK.md](FEEDBACK.md).
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE).
+The code is Apache 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE), which anyone who redistributes NOAI must keep.
+
+The names are not part of that licence. NOAI and Silent Key are trademarks of Silent Key Technologies, and a fork needs its own name. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Built before the hackathon
 
