@@ -3,7 +3,9 @@
  * receipt, and every receipt is linked into a hash chain.
  *
  * A receipt proves one disclosure happened as described and was not altered.
- * The chain proves no disclosure was quietly removed or edited afterwards.
+ * The chain proves no disclosure was quietly edited, reordered or removed from
+ * the middle afterwards. Entries cut from the end leave a shorter chain that
+ * still verifies; a checkpoint kept elsewhere catches that (see below).
  * Signing and chaining use the same primitives and canonical JSON as BurnKey.
  *
  * Two JSON Lines files, append-only: receipts.jsonl holds the signed receipts,
@@ -200,4 +202,102 @@ export function verifyLedger(entries: LedgerEntry[], receipts: SignedReceipt[]):
     brokenAt: null,
     reason: entries.length ? `All ${String(entries.length)} disclosures are intact, signed and in order.` : 'Nothing has left this device yet.',
   };
+}
+
+/**
+ * A checkpoint: the chain's length and last hash, signed by the device key.
+ *
+ * The chain alone proves that what is there was not edited, reordered or
+ * spliced. It cannot prove that nothing was cut from the end: someone who can
+ * write both files can drop the last entries of each and leave a shorter chain
+ * that still verifies. A checkpoint kept somewhere that person cannot reach
+ * (another machine, a printout, a message to the auditor) closes that gap: a
+ * later check against it shows whether the chain still reaches that point.
+ * It holds no disclosed text, only a count and a hash.
+ */
+export interface Checkpoint {
+  version: 1;
+  kind: 'noai.checkpoint';
+  /** how many chain entries existed when it was made */
+  length: number;
+  /** entryHash of the last of them, or GENESIS for an empty chain */
+  head: string;
+  at: string;
+  /** base64url public key of the device that signed it */
+  signer: string;
+}
+
+export interface SignedCheckpoint {
+  checkpoint: Checkpoint;
+  signature: string;
+}
+
+export function makeCheckpoint(entries: LedgerEntry[], privateKeyDer: Buffer, publicKeyB64: string, at = new Date().toISOString()): SignedCheckpoint {
+  const last = entries[entries.length - 1];
+  const checkpoint: Checkpoint = { version: 1, kind: 'noai.checkpoint', length: entries.length, head: last ? last.entryHash : GENESIS, at, signer: publicKeyB64 };
+  return { checkpoint, signature: signBytes(privateKeyDer, Buffer.from(canonical(checkpoint), 'utf8')).toString('base64url') };
+}
+
+export function verifyCheckpoint(s: SignedCheckpoint): boolean {
+  const c = s?.checkpoint;
+  if (c?.version !== 1 || c.kind !== 'noai.checkpoint' || typeof s.signature !== 'string') return false;
+  if (!Number.isInteger(c.length) || c.length < 0 || typeof c.head !== 'string' || typeof c.signer !== 'string') return false;
+  try {
+    return verifyBytes(unb64(c.signer), Buffer.from(canonical(c), 'utf8'), unb64(s.signature));
+  } catch {
+    return false;
+  }
+}
+
+export type Completeness =
+  /** no checkpoint given: the chain is intact as found, and nothing more is claimed */
+  | 'unchecked'
+  /** the chain reaches the checkpoint unchanged */
+  | 'complete'
+  /** the chain is shorter than the checkpoint, or no longer passes through it */
+  | 'truncated'
+  /** the checkpoint itself does not verify, or another key signed it */
+  | 'bad-checkpoint';
+
+export interface CompleteVerdict extends Verdict {
+  completeness: Completeness;
+  /** how many entries the checkpoint vouches for, when it verified */
+  checkpointLength: number | null;
+}
+
+/**
+ * verifyLedger, plus a check against a checkpoint when there is one. Without
+ * a checkpoint, `valid` keeps its old meaning (the chain as found is intact).
+ * With one, a cut end or a checkpoint that fails also makes `valid` false, so a
+ * caller that reads only `valid` cannot miss it. `completeness` says why.
+ */
+export function verifyLedgerComplete(entries: LedgerEntry[], receipts: SignedReceipt[], cp?: SignedCheckpoint | null): CompleteVerdict {
+  const base = verifyLedger(entries, receipts);
+  if (!cp) {
+    return {
+      ...base,
+      completeness: 'unchecked',
+      checkpointLength: null,
+      reason: `${base.reason} Without a checkpoint kept elsewhere, this cannot show that nothing was cut from the end.`,
+    };
+  }
+  const out = (completeness: Completeness, reason: string, checkpointLength: number | null = cp.checkpoint?.length ?? null): CompleteVerdict => ({
+    ...base,
+    valid: base.valid && completeness !== 'truncated' && completeness !== 'bad-checkpoint',
+    completeness,
+    checkpointLength,
+    reason: `${base.reason} ${reason}`,
+  });
+  if (!verifyCheckpoint(cp)) return out('bad-checkpoint', 'The checkpoint fails its signature, so it vouches for nothing.', null);
+  const signers = new Set(receipts.filter(isSigned).map((r) => r.receipt.signer));
+  if (signers.size && !signers.has(cp.checkpoint.signer)) return out('bad-checkpoint', 'The checkpoint was signed by a key that signed none of these receipts.', null);
+  const { length, head } = cp.checkpoint;
+  if (entries.length < length) {
+    return out('truncated', `The checkpoint from ${cp.checkpoint.at} saw ${String(length)} entries; only ${String(entries.length)} are here. Entries were removed from the end.`);
+  }
+  const here = length === 0 ? GENESIS : entries[length - 1]?.entryHash;
+  if (here !== head) return out('truncated', `Entry ${String(length - 1)} is not the one the checkpoint from ${cp.checkpoint.at} saw. The chain was rewritten.`);
+  if (!base.valid) return out('unchecked', 'The chain is broken, so the checkpoint cannot vouch for it.');
+  const later = entries.length - length;
+  return out('complete', `The chain reaches the checkpoint from ${cp.checkpoint.at} unchanged${later ? `, with ${String(later)} newer entr${later === 1 ? 'y' : 'ies'} after it` : ''}.`);
 }
