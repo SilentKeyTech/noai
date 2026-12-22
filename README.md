@@ -1,5 +1,7 @@
 # NOAI
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/silentkeytech/noai)](https://m8ven.ai/mcp/silentkeytech/noai?s=readme)
+
 **It delivers what it cannot see.**
 
 *The AI writes the answer. NOAI hides the names before they leave your device and puts them back when the answer returns.*
@@ -32,7 +34,7 @@ A personal assistant is only useful if it knows your life: your health notes, yo
                  1. redact    names, emails, phones, IDs, IBANs, cards, keys become [PERSON_1] etc.
                  2. budget    refuse anything over the byte ceiling
                  3. hash      sha256 of the exact bytes about to leave
-                 4. send  ──► NVIDIA Nemotron 3 Super on Nebius Token Factory
+                 4. send  ──► NVIDIA Nemotron 3.5 Super on Nebius Token Factory
                  5. receipt   Ed25519 signed, hash chained, sealed copy kept locally
                  6. rehydrate placeholders back to real values, on device
                       │
@@ -65,7 +67,7 @@ Hosting: `netlify.toml` publishes `web/app` with the relay as a function at `/ap
 
 Three reusable skills run through the same gate, redaction and receipts as any question: **draft a message**, **set a reminder** and **summarise a bill**. A skill adds a task line to the question and never changes the system prompt, so the relay's check still holds. A bill summary sends the bill with its IBAN replaced and none of your notes. A reminder comes back with a date, has its real values put back on the device, and is sealed into the vault.
 
-If Nemotron 3 Super does not answer in time, or returns 429 or a 5xx, the same redacted passages go once to Nemotron 3 Nano. Every attempt that sent bytes is receipted, answered or not.
+If Nemotron 3.5 Super does not answer in time, or returns 404, 429 or a 5xx, the same redacted passages go once to Nemotron 3.5 Lightning. Every attempt that sent bytes is receipted, answered or not.
 
 ## Voice
 
@@ -146,6 +148,24 @@ npx @modelcontextprotocol/inspector --cli http://127.0.0.1:7792/mcp --transport 
 ```
 
 The server listens on 127.0.0.1 by default and every request needs the bearer token. An `Origin` header is refused unless listed in `NOAI_MCP_ALLOWED_ORIGINS`. To reach it from a hosted assistant, put it behind an HTTPS tunnel you control (`NOAI_MCP_HOST`, `NOAI_MCP_PORT`); the vault, the keys and the ledger stay on your machine.
+
+### The privacy gate as MCP tools
+
+Any agent can use NOAI's gate on its own text, not only on the vault. Start the server with `NOAI_MCP_TOOLS=gate` and it offers four tools:
+
+- `redact_text` takes a text and gives back the same text with private values swapped for placeholders, for example `Call Sami Haddad on +961 3 123 456.` becomes `Call [PERSON_1] on [PHONE_1].` The agent sends that to whichever model it likes. This tool sends nothing to any model. It also returns a handle, and the redacted text is signed into the receipt chain.
+- `restore_text` takes the model's reply and the handle and puts the real values back. A handle only knows the values from its own `redact_text` call, only works in the MCP session that made it, and expires after an hour. The map behind it is held in the server's memory and never written to disk.
+- `verify_receipt` checks one receipt by number or id: the Ed25519 signature, its chain entry, the whole chain, and, if you pass the text, that this exact text is what the receipt signs. It returns no vault content.
+- `verify_disclosures` checks the whole chain, as above.
+
+```bash
+NOAI_MCP_TOOLS=gate npm run mcp      # redact_text, restore_text, verify_receipt, verify_disclosures
+NOAI_MCP_TOOLS=all npm run mcp       # every tool: notes, agent vault and gate
+```
+
+Each text is capped at 32 KB, and a vault secret that turns up in a text is blanked on the way in and on the way out. The tests are in `test/mcp.test.ts` (suite `mcp privacy gate`): what is redacted, that nothing goes to a model, that the receipt hash equals the sha256 of the redacted text, that a handle fails in another session, that a secret never comes back, and that an edited chain entry fails `verify_receipt`.
+
+What the gate does not do: it protects the model the agent sends the redacted text to, not the agent itself. The agent wrote the original text, so it already holds those values, and `restore_text` hands them back to it. The redactor is the same one described in [What is proven, and what is not](#what-is-proven-and-what-is-not), with the same limits.
 
 ## NOAI+: the company gateway
 
@@ -312,6 +332,7 @@ Proven by the code and the tests:
 - Saving a memory sends nothing and writes no receipt (test: `saving a memory sends nothing, writes no ledger entry, and seals it`).
 - Through the company gateway, redacted values never appear in the body forwarded to the provider, and the receipt hash equals the sha256 of that body (tests: `test/gateway.test.ts`).
 - An MCP client receives the answer only, with private values still placeholders, and the handover is signed into the same chain as the model call (tests: `test/mcp.test.ts`).
+- Through the MCP gate tools, `redact_text` sends nothing to any model, its receipt hash equals the sha256 of the redacted text it returns, `restore_text` works only with a handle from the same session, and `verify_receipt` fails once the chain entry is edited (tests: `mcp privacy gate` in `test/mcp.test.ts`).
 - When the model asks to remember something, it only ever saw placeholders. The real values are put back and sealed on device (test: `keeps what the model asks to remember, with the real values put back on device`).
 
 - The agent vault: the API receives the real value, while the agent, the receipts, the ledger and the vault file never hold it in any common encoding. Requests to a host that was not allowed, over plain http, in a part of the request that was not allowed, or naming the host by placeholder are refused and send nothing, yet are still receipted. Echoes are blanked, editing or deleting a receipt breaks the chain, and a chain re-signed under another key names that key (tests: `test/vault.test.ts`).
@@ -334,7 +355,7 @@ git clone https://github.com/SilentKeyTech/noai && cd noai
 npm install                     # the four runtime dependencies, plus typescript for dev
 npm run model                   # one time: fetch the 23 MB embedding model, hash checked
 echo NEBIUS_API_KEY=your_key > .env
-npm test                        # 413 tests, no network
+npm test                        # 489 tests, no network
 npm run serve                   # http://127.0.0.1:7788
 ```
 
@@ -348,11 +369,11 @@ npm run noai -- ask "When is my brother's birthday and what is his number?"
 npm run noai -- verify
 ```
 
-Configuration, all optional: `NOAI_MODEL` (default `nvidia/nemotron-3-super-120b-a12b`), `NOAI_MAX_PAYLOAD` bytes (default 8000), `NOAI_MAX_TOKENS` (default 4096), `NOAI_HOME` (default `./.noai`), `NOAI_PORT` (default 7788).
+Configuration, all optional: `NOAI_MODEL` (default `nvidia/Nemotron-3.5-Super-VL`), `NOAI_MAX_PAYLOAD` bytes (default 8000), `NOAI_MAX_TOKENS` (default 4096), `NOAI_HOME` (default `./.noai`), `NOAI_PORT` (default 7788).
 
 ## How we used Nebius and NVIDIA
 
-- **NVIDIA Nemotron 3 Super 120B** (`nvidia/nemotron-3-super-120b-a12b`) answers every question. We picked it after benchmarking the four Nemotron tiers on Token Factory: it passed every case in about one second at about USD 0.0001 per answer. Nemotron 3 Nano 30B is the tested fast fallback.
+- **NVIDIA Nemotron 3.5 Super VL** (`nvidia/Nemotron-3.5-Super-VL`) answers every question, with **Nemotron 3.5 Lightning** (`nvidia/Nemotron-3_5-Lightning`) as the fast fallback. We first picked Nemotron 3 Super 120B after benchmarking the four Nemotron tiers on Token Factory: it passed every case in about one second at about USD 0.0001 per answer. Nebius retired it and Nemotron 3 Nano 30B from Serverless on 21 December 2026, and these are the replacements Nebius recommends.
 - **Nebius Token Factory** serves the model through an OpenAI compatible endpoint, so the gate is one plain `fetch` with no SDK, which keeps the network surface small enough to audit in one file.
 - **Deliberately not used:** the hosted embedding model. Embedding your notes on a server would disclose all of them, so retrieval stays on device.
 
@@ -364,7 +385,9 @@ Our honest feedback on both is in [FEEDBACK.md](FEEDBACK.md).
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE).
+The code is Apache 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE), which anyone who redistributes NOAI must keep.
+
+The names are not part of that licence. NOAI and Silent Key are trademarks of Silent Key Technologies, and a fork needs its own name. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Built before the hackathon
 

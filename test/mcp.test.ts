@@ -22,7 +22,7 @@ after(async () => {
 });
 
 function cfg(root: string): GateConfig {
-  return { root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test-key', model: 'nvidia/nemotron-3-super-120b-a12b', maxPayloadBytes: 8000, maxTokens: 512 };
+  return { root, baseUrl: 'https://api.tokenfactory.nebius.com/v1', apiKey: 'test-key', model: 'nvidia/Nemotron-3.5-Super-VL', maxPayloadBytes: 8000, maxTokens: 512 };
 }
 
 /** Stand-in for Token Factory that records exactly what it was sent. */
@@ -36,14 +36,14 @@ function fakeNebius(reply: string): { transport: Transport; sent: string[] } {
   return { transport, sent };
 }
 
-async function setup(reply: string, reveal: string[] = []) {
+async function setup(reply: string, reveal: string[] = [], toolset?: McpContext['toolset']) {
   const root = await mkdtemp(join(tmpdir(), 'noai-mcp-'));
   dirs.push(root);
   const vault = await createVault(root, 'correct horse battery staple');
   await addNote(vault, 'Health: GP', 'GP is Dr. Nour Haddad at the Hamra clinic, phone +961 1 345 678.');
   await addNote(vault, 'Money: rent', 'Landlord IBAN LB62 0999 0000 0001 0019 0122 9114.');
   const nebius = fakeNebius(reply);
-  const ctx: McpContext = { vault, cfg: cfg(root), reveal, transport: nebius.transport, embedder: null };
+  const ctx: McpContext = { vault, cfg: cfg(root), reveal, transport: nebius.transport, embedder: null, ...(toolset ? { toolset } : {}) };
   const server = createMcpServer({ ctx, token: TOKEN, allowedOrigins: ['https://allowed.example'] });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   closers.push(() => server.close());
@@ -184,5 +184,107 @@ describe('mcp disclosure', () => {
     const map = new Map([['[PHONE_1]', '+961 1 345 678'], ['[EMAIL_1]', 'a@b.example']]);
     assert.equal(revealOnly('[PHONE_1] [EMAIL_1]', map, ['EMAIL']), '[PHONE_1] a@b.example');
     assert.equal(revealOnly('[PHONE_1]', map, []), '[PHONE_1]');
+  });
+});
+
+describe('mcp privacy gate', () => {
+  const SAMPLE = 'Email Sami Haddad at sami@haddad.example or call +961 3 123 456 about IBAN LB62 0999 0000 0001 0019 0122 9114.';
+
+  it('lists the gate tools only when asked for them', async () => {
+    const s = await setup('unused', [], 'gate');
+    await s.init();
+    const list = await s.rpc('tools/list');
+    assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name), ['redact_text', 'restore_text', 'verify_receipt', 'verify_disclosures']);
+    const notes = await setup('unused');
+    await notes.init();
+    const call = await notes.rpc('tools/call', { name: 'redact_text', arguments: { text: SAMPLE } });
+    assert.equal(call.error?.code, -32602);
+  });
+
+  it('redacts on the device, sends nothing to any model and receipts the redacted text', async () => {
+    const s = await setup('unused', [], 'gate');
+    await s.init('m8ven-test');
+    const r = await s.rpc('tools/call', { name: 'redact_text', arguments: { text: SAMPLE } });
+    const out = r.result.structuredContent;
+    assert.equal(r.result.isError, false);
+    assert.equal(out.redacted, 'Email [PERSON_1] at [EMAIL_1] or call [PHONE_1] about IBAN [IBAN_1].');
+    assert.equal(r.result.content[0].text, out.redacted);
+    assert.deepEqual(out.counts, { PERSON: 1, EMAIL: 1, PHONE: 1, IBAN: 1 });
+    assert.doesNotMatch(JSON.stringify(r.result), /Sami|haddad\.example|123 456|LB62/);
+    assert.equal(s.nebius.sent.length, 0);
+    const receipts = await readReceipts(s.root);
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0]!.receipt.model, 'mcp:m8ven-test');
+    assert.equal(receipts[0]!.receipt.payloadHash, sha256(out.redacted));
+    assert.equal(out.receipt, 0);
+    assert.equal(verifyLedger(await readLedger(s.root), receipts).valid, true);
+  });
+
+  it('restores a model reply with that handle only, in that session only', async () => {
+    const s = await setup('unused', [], 'gate');
+    await s.init();
+    const r = await s.rpc('tools/call', { name: 'redact_text', arguments: { text: SAMPLE } });
+    const { handle } = r.result.structuredContent;
+    const back = await s.rpc('tools/call', { name: 'restore_text', arguments: { handle, text: 'Done. I wrote to [PERSON_1] at [EMAIL_1]. [PHONE_9] is unknown.' } });
+    assert.equal(back.result.isError, false);
+    assert.equal(back.result.content[0].text, 'Done. I wrote to Sami Haddad at sami@haddad.example. [PHONE_9] is unknown.');
+    assert.equal(back.result.structuredContent.placeholdersRestored, 2);
+    assert.equal(back.result.structuredContent.placeholdersLeft, 1);
+    const wrong = await s.rpc('tools/call', { name: 'restore_text', arguments: { handle: 'not-a-handle', text: '[PERSON_1]' } });
+    assert.equal(wrong.result.isError, true);
+    // A second session cannot use the first session's handle.
+    await s.init('other-client');
+    const other = await s.rpc('tools/call', { name: 'restore_text', arguments: { handle, text: '[PERSON_1]' } });
+    assert.equal(other.result.isError, true);
+    assert.doesNotMatch(other.result.content[0].text, /Sami/);
+  });
+
+  it('never hands a vault secret back, in the redacted text or the restored one', async () => {
+    const s = await setup('unused', [], 'gate');
+    const { addSecret } = await import('../src/secrets.ts');
+    await addSecret(s.vault, { name: 'api_key', value: Buffer.from('sk-live-0123456789abcdefABCDEF'), hosts: ['api.example.com'] });
+    await s.init();
+    const r = await s.rpc('tools/call', { name: 'redact_text', arguments: { text: 'my key is sk-live-0123456789abcdefABCDEF ok' } });
+    assert.doesNotMatch(JSON.stringify(r.result), /sk-live/);
+    const back = await s.rpc('tools/call', { name: 'restore_text', arguments: { handle: r.result.structuredContent.handle, text: 'echo sk-live-0123456789abcdefABCDEF' } });
+    assert.equal(back.result.isError, false);
+    assert.doesNotMatch(JSON.stringify(back.result), /sk-live/);
+  });
+
+  it('refuses empty and oversized text', async () => {
+    const s = await setup('unused', [], 'gate');
+    await s.init();
+    const empty = await s.rpc('tools/call', { name: 'redact_text', arguments: { text: '  ' } });
+    assert.equal(empty.result.isError, true);
+    const big = await s.rpc('tools/call', { name: 'redact_text', arguments: { text: 'a'.repeat(32 * 1024 + 1) } });
+    assert.equal(big.result.isError, true);
+    assert.equal((await readLedger(s.root)).length, 0);
+  });
+
+  it('verifies one receipt, its text, and catches an edited chain', async () => {
+    const s = await setup('unused', [], 'gate');
+    await s.init();
+    const r = await s.rpc('tools/call', { name: 'redact_text', arguments: { text: SAMPLE } });
+    const { redacted, receipt, receiptId } = r.result.structuredContent;
+    const good = await s.rpc('tools/call', { name: 'verify_receipt', arguments: { receipt, text: redacted } });
+    assert.equal(good.result.isError, false);
+    assert.equal(good.result.structuredContent.valid, true);
+    assert.equal(good.result.structuredContent.textMatches, true);
+    const byId = await s.rpc('tools/call', { name: 'verify_receipt', arguments: { receipt: receiptId } });
+    assert.equal(byId.result.structuredContent.valid, true);
+    assert.equal(byId.result.structuredContent.textMatches, null);
+    const otherText = await s.rpc('tools/call', { name: 'verify_receipt', arguments: { receipt, text: SAMPLE } });
+    assert.equal(otherText.result.isError, true);
+    assert.equal(otherText.result.structuredContent.textMatches, false);
+    const missing = await s.rpc('tools/call', { name: 'verify_receipt', arguments: { receipt: 99 } });
+    assert.equal(missing.result.isError, true);
+    // Edit the chain entry on disk: the receipt no longer verifies.
+    const line = (await readFile(ledgerPath(s.root), 'utf8')).trim();
+    const e = JSON.parse(line);
+    e.payloadBytes += 1;
+    await writeFile(ledgerPath(s.root), `${JSON.stringify(e)}\n`);
+    const bad = await s.rpc('tools/call', { name: 'verify_receipt', arguments: { receipt } });
+    assert.equal(bad.result.isError, true);
+    assert.equal(bad.result.structuredContent.chainValid, false);
   });
 });
