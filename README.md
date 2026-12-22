@@ -384,7 +384,9 @@ Our honest feedback on both is in [FEEDBACK.md](FEEDBACK.md).
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE).
+The code is Apache 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE), which anyone who redistributes NOAI must keep.
+
+The names are not part of that licence. NOAI and Silent Key are trademarks of Silent Key Technologies, and a fork needs its own name. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Built before the hackathon
 
