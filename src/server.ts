@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { respond, sharedEmbedder } from './agent.ts';
+import { allow, deny, describeDeny, readDenyList } from './deny-file.ts';
 import { configFromEnv, GateRefused } from './gate.ts';
 import { noaiHome } from './home.ts';
 import { ledgerPath, readLedger, readReceipts, verifyLedger } from './ledger.ts';
@@ -55,6 +56,8 @@ const routes: Record<string, (req: IncomingMessage, res: ServerResponse) => Prom
       retriever: (await sharedEmbedder()) ? 'hybrid' : 'bm25',
       model: configFromEnv(root).model,
       keySet: !!process.env.NEBIUS_API_KEY,
+      // The deny list, with titles filled in while the vault is open. Nothing on it is ever retrieved or sent.
+      deny: vault ? describeDeny(vault, await readDenyList(root)) : [],
     });
   },
   'POST /api/unlock': async (req, res) => {
@@ -90,6 +93,23 @@ const routes: Record<string, (req: IncomingMessage, res: ServerResponse) => Prom
       retriever: r.retriever,
       remembered: r.remembered.map((n) => ({ id: n.id, fact: n.body })),
     });
+  },
+  // deny.json next to the vault: a passage id, a note id or a source title, as `noai deny` takes them.
+  'GET /api/deny': async (_q, res) => {
+    if (!vault) return send(res, 401, { error: 'Locked.' });
+    send(res, 200, { deny: describeDeny(vault, await readDenyList(root)) });
+  },
+  'POST /api/deny': async (req, res) => {
+    if (!vault) return send(res, 401, { error: 'Locked.' });
+    const { key = '' } = await body(req);
+    if (!key.trim()) return send(res, 400, { error: 'Say what to deny: a passage id, a note id or a source title.' });
+    send(res, 200, await deny(vault, root, key.trim()));
+  },
+  'POST /api/allow': async (req, res) => {
+    if (!vault) return send(res, 401, { error: 'Locked.' });
+    const { key = '' } = await body(req);
+    if (!key.trim()) return send(res, 400, { error: 'Say what to allow: a passage id, a note id or a source title.' });
+    send(res, 200, await allow(vault, root, key.trim()));
   },
   'POST /api/forget': async (req, res) => {
     if (!vault) return send(res, 401, { error: 'Locked.' });
