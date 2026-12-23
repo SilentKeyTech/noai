@@ -62,11 +62,15 @@ export interface Sent {
 export interface GuardOptions {
   confirmBeforeSend: boolean;
   allowSendAsWritten: boolean;
+  /** which key sends: Enter on the chat sites, Ctrl+Enter or Cmd+Enter in mail compose windows where Enter makes a new line */
+  sendKey?: 'enter' | 'mod-enter';
 }
 
 export interface KeyLike {
   key: string;
   shiftKey: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
   isComposing: boolean;
   target: unknown;
 }
@@ -107,8 +111,14 @@ export class SendGuard {
     this.opts = opts;
   }
 
+  /** does this key press mean "send" on this site */
+  sends(e: KeyLike): boolean {
+    if (e.key !== 'Enter' || e.isComposing) return false;
+    return this.opts.sendKey === 'mod-enter' ? !!(e.ctrlKey || e.metaKey) : !e.shiftKey;
+  }
+
   onKey(e: KeyLike): Verdict {
-    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return 'pass';
+    if (!this.sends(e)) return 'pass';
     if (this.page.inComposer(e.target)) return this.waiting ? 'stop' : this.check();
     // A covered site whose box cannot be found: Enter in anything editable may be the message going out.
     if (this.page.isEditable(e.target) && !this.page.composer()) return this.refuse(NO_BOX);

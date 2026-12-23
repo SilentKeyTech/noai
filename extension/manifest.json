@@ -39,6 +39,14 @@
         "https://copilot.com/*",
         "https://www.copilot.com/*",
         "https://gemini.google.com/*",
+        "https://claude.ai/*",
+        "https://teams.microsoft.com/*",
+        "https://teams.cloud.microsoft/*",
+        "https://mail.google.com/*",
+        "https://outlook.office.com/*",
+        "https://outlook.live.com/*",
+        "https://outlook.office365.com/*",
+        "https://outlook.cloud.microsoft/*",
         "http://127.0.0.1/noai-extension-test/*"
       ],
       "js": [
@@ -63,6 +71,14 @@
         "https://copilot.com/*",
         "https://www.copilot.com/*",
         "https://gemini.google.com/*",
+        "https://claude.ai/*",
+        "https://teams.microsoft.com/*",
+        "https://teams.cloud.microsoft/*",
+        "https://mail.google.com/*",
+        "https://outlook.office.com/*",
+        "https://outlook.live.com/*",
+        "https://outlook.office365.com/*",
+        "https://outlook.cloud.microsoft/*",
         "http://127.0.0.1/*"
       ]
     }

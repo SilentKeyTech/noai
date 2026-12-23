@@ -9,6 +9,13 @@
 export interface Policy {
   /** which sites are covered, by id from sites.ts */
   sites: string[];
+  /**
+   * sites a person may turn on for themselves in the popup, by id. Mail sites
+   * are here and not in `sites` because a company may not want every email
+   * checked. A company forces one on by listing it in `sites`, or keeps it
+   * off by leaving it out of both.
+   */
+  optionalSites: string[];
   /** words always hidden: client names, project code names, deal names */
   alwaysHide: string[];
   /** people always hidden, in any script, on top of the names NOAI finds by itself */
@@ -30,7 +37,8 @@ export interface Policy {
 }
 
 export const DEFAULT_POLICY: Readonly<Policy> = Object.freeze({
-  sites: ['chatgpt', 'copilot', 'gemini'],
+  sites: ['chatgpt', 'copilot', 'gemini', 'claude', 'teams'],
+  optionalSites: ['gmail', 'outlook'],
   alwaysHide: [],
   people: [],
   confirmBeforeSend: true,
@@ -47,11 +55,13 @@ const strings = (v: unknown): string[] | null =>
 
 /** Read one policy layer. Unknown fields are ignored; a field of the wrong type is as if it were absent. */
 export function readPolicy(raw: unknown, base: Readonly<Policy> = DEFAULT_POLICY): Policy {
-  const p: Policy = { ...base, sites: [...base.sites], alwaysHide: [...base.alwaysHide], people: [...base.people] };
+  const p: Policy = { ...base, sites: [...base.sites], optionalSites: [...base.optionalSites], alwaysHide: [...base.alwaysHide], people: [...base.people] };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return p;
   const r = raw as Record<string, unknown>;
   const sites = strings(r['sites']);
   if (sites) p.sites = sites;
+  const optional = strings(r['optionalSites']);
+  if (optional) p.optionalSites = optional;
   const hide = strings(r['alwaysHide']);
   if (hide) p.alwaysHide = hide;
   const people = strings(r['people']);
@@ -66,3 +76,9 @@ export function readPolicy(raw: unknown, base: Readonly<Policy> = DEFAULT_POLICY
 
 /** The packed file first, then the managed policy over it. */
 export const mergePolicy = (packed: unknown, managed: unknown): Policy => readPolicy(managed, readPolicy(packed));
+
+/** The sites covered on this computer: the company's list, plus the optional ones the person turned on in the popup. */
+export function coveredSites(policy: Pick<Policy, 'sites' | 'optionalSites'>, chosen: unknown): string[] {
+  const on = strings(chosen) ?? [];
+  return [...new Set([...policy.sites, ...policy.optionalSites.filter((s) => on.includes(s))])];
+}

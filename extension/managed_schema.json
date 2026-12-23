@@ -6,7 +6,14 @@
       "items": {
         "type": "string"
       },
-      "description": "Covered sites: chatgpt, copilot, gemini, local-test."
+      "description": "Covered sites: chatgpt, copilot, gemini, claude, teams, gmail, outlook, local-test."
+    },
+    "optionalSites": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Sites staff may turn on for themselves in the popup. Default: gmail, outlook. Leave empty to allow none."
     },
     "alwaysHide": {
       "type": "array",

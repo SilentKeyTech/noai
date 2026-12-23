@@ -22,6 +22,10 @@
   .alt { background: transparent; color: var(--ink); border-color: rgba(26,20,16,.25); }
   button:focus-visible { outline: 2px solid #9A3412; outline-offset: 2px; }
   .small { font-size: 12px; color: var(--ink2); margin-top: 10px; }
+  .opt { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-top: 1px solid var(--rule); cursor: pointer; }
+  .opt:first-of-type { border-top: 0; }
+  .opt input { accent-color: #F25C05; width: 18px; height: 18px; margin: 0; }
+  #optional[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -31,6 +35,10 @@
     <div class="stat"><span>Covered sites</span><b id="sites">…</b></div>
     <div class="stat"><span>Values kept for restoring</span><b id="kept">…</b></div>
     <div class="stat"><span>Signed receipts</span><b id="count">…</b></div>
+  </div>
+  <div class="card" id="optional" hidden>
+    <p>Also protect, on this computer only. Reload the tab after changing.</p>
+    <div id="toggles"></div>
   </div>
   <button class="go" id="export">Export receipts</button>
   <button class="alt" id="forget">Forget kept values</button>

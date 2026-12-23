@@ -3,7 +3,13 @@
     "chatgpt",
     "copilot",
     "gemini",
+    "claude",
+    "teams",
     "local-test"
+  ],
+  "optionalSites": [
+    "gmail",
+    "outlook"
   ],
   "alwaysHide": [],
   "people": [],

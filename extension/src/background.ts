@@ -4,7 +4,7 @@
  * network requests.
  */
 import type { LedgerEntry, SignedDisclosure } from '../../src/types.ts';
-import { mergePolicy, type Policy } from './policy.ts';
+import { coveredSites, mergePolicy, type Policy } from './policy.ts';
 import { chain, loadSigner, newSigner, signSend, type SendFacts, type Signer, type StoredKey } from './receipt.ts';
 
 export type Message =
@@ -27,7 +27,10 @@ async function policy(): Promise<Policy> {
   } catch {
     managed = null;
   }
-  return mergePolicy(packed, managed);
+  const p = mergePolicy(packed, managed);
+  // the optional sites the person turned on in the popup
+  const { userSites } = (await chrome.storage.local.get('userSites')) as { userSites?: unknown };
+  return { ...p, sites: coveredSites(p, userSites) };
 }
 
 let signer: Promise<Signer> | null = null;

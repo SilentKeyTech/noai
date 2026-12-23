@@ -17,4 +17,6 @@ export interface SiteDef {
   send: string[];
   /** where answers and sent messages are drawn, for putting real values back on screen */
   answers: string[];
+  /** which key sends: Enter (the default) or, in mail compose windows where Enter makes a new line, Ctrl+Enter and Cmd+Enter */
+  sendKey?: 'enter' | 'mod-enter';
 }

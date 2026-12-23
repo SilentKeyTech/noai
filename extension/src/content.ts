@@ -7,7 +7,7 @@
  * still read the placeholder.
  */
 import { SendGuard, type Choices, type Composer, type Page, type Sent, type Ui, type Verdict } from './guard.ts';
-import { mergePolicy, readPolicy, type Policy } from './policy.ts';
+import { coveredSites, mergePolicy, readPolicy, type Policy } from './policy.ts';
 import { mergeTable, PLACEHOLDER_NOTE, pieces, protect, type Entry, type Hidden } from './protect.ts';
 import { siteFor, type SiteDef } from './sites.ts';
 
@@ -435,7 +435,9 @@ async function loadPolicy(): Promise<Policy> {
   if (answer && !('error' in answer)) return readPolicy(answer);
   const packed = await within(fetch(chrome.runtime.getURL('policy.json')).then((r) => r.json() as Promise<unknown>), 2000);
   const managed = await within(chrome.storage.managed.get(null) as Promise<unknown>, 1000);
-  return mergePolicy(packed, managed);
+  const chosen = await within(chrome.storage.local.get('userSites') as Promise<{ userSites?: unknown }>, 1000);
+  const p = mergePolicy(packed, managed);
+  return { ...p, sites: coveredSites(p, chosen?.userSites) };
 }
 
 async function start(): Promise<void> {
@@ -473,10 +475,10 @@ async function start(): Promise<void> {
     (sent: Sent) => {
       void ask({ type: 'receipt', facts: { origin: location.origin, site: site.id, text: sent.text, counts: sent.counts, asWritten: sent.asWritten, staffLabel: policy.staffLabel } });
     },
-    policy,
+    { ...policy, sendKey: site.sendKey ?? 'enter' },
   );
   window.__noaiGuard = {
-    key: (e) => guard.onKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.isComposing, target: origin(e) }),
+    key: (e) => guard.onKey({ key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.isComposing, target: origin(e) }),
     click: (e) => guard.onClick(origin(e)),
   };
   // the toolbar icon says ON on every tab the extension is protecting, so a page it does not cover is visible
