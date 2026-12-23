@@ -339,6 +339,8 @@ Proven by the code and the tests:
 
 The privacy claims each have their own test, including three that prove what NOAI does **not** hide: `node --test test/claims.test.ts`.
 
+The redactor's miss rate is measured, not assumed. `npm run redteam` builds 2000 seeded documents with known private values (names across cultures and scripts, phones, IBANs, cards, IDs, dates of birth, emails, keys, passwords, obfuscated and placed in JSON, CSV, code, URLs, chat exports and PDF text) and decoys that look private and are not, runs them through the redactor and reports a leak rate and an over-hide rate per kind and per generator. On `main` today the leak rate is 11.8% (1036 of 8745 planted values) and the over-hide rate 6.0% (243 of 4021 decoys); CI fails the build over 15% and 9%. Most leaks come from two things the README already states as limits: a date of birth with no cue word, and a given name that is not on the list with nothing pointing at it. The rest are listed with a reproduction each in [docs/LEAK-RATE.md](docs/LEAK-RATE.md), ranked by what gets out: labelled passwords in JSON and `.env` files, bearer tokens with an unknown prefix, IBANs broken across a line, lower case `al-` family names, Arabic family names without ال.
+
 Not proven, stated plainly:
 
 - A receipt is a signed statement by your device. It proves what your device sent and that the record was not altered afterwards. It cannot prove what the provider does with a request once it arrives.
@@ -355,7 +357,7 @@ git clone https://github.com/SilentKeyTech/noai && cd noai
 npm install                     # the four runtime dependencies, plus typescript for dev
 npm run model                   # one time: fetch the 23 MB embedding model, hash checked
 echo NEBIUS_API_KEY=your_key > .env
-npm test                        # 516 tests, no network
+npm test                        # 523 tests, no network
 npm run serve                   # http://127.0.0.1:7788
 ```
 
