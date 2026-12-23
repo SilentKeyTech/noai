@@ -108,7 +108,12 @@ export function spellingsOf(raw: string): string[] {
 
 const words = (s: string): Set<string> => new Set(s.trim().split(/\s+/).map(normToken));
 
-export const GIVEN_LATIN = words(`
+/**
+ * Given names by script and by the gender they usually carry. Kept apart so a
+ * stand-in for a hidden name (src/surrogates.ts) can be of the same script and
+ * the same gender cue. The finder uses the unions below.
+ */
+const LATIN_ARAB_MEN = words(`
 mohammed mohamed muhammad mohammad mohamad muhammed ahmed ahmad mahmoud mahmood mustafa moustafa mostafa ali omar umar othman uthman osman
 khaled khalid abdullah abdallah abdulla abdulrahman abdelrahman abdurrahman abdulaziz abdelaziz abdulkarim abdelkarim abdulrahim abdulmajeed abdulmajid
 abdulelah abdulhadi abdulmohsen abdullatif abdulmalik faisal fahad fahd saud sultan turki nasser naser nasir salman sami samir sameer rami ramzi ramez
@@ -120,36 +125,48 @@ marwan mazen mohanad muhannad mounir munir mourad murad nabil nabeel nadim nader
 raed rafik rafiq rakan rashed rashid rayan riad riyad rida reda saad saeed saleh salah salim saleem sameh shadi sharif shareef talal tamer tamim
 tawfiq tawfik wassim wasim yahya yasser yaser yasir younes younis yunus zakaria zakariya zuhair zouheir mishal meshal mutaib nayef thamer hisham
 hesham ghazi fouad fuad wissam chadi jad charbel elie elias georges michel pierre antoine najib rawad
+`);
+const LATIN_ARAB_WOMEN = words(`
 fatima fatma aisha aicha ayesha khadija khadijah maryam mariam zainab zeinab zaynab noura nora norah nour noor sara sarah reem rima reema lina leena
 lana dana dania dima dina rana rania ranya hala hana hanaa heba hiba huda hoda layla laila leila lama lamia lamya mona muna maha manal nadia nadya
 najla nawal nisreen nesreen rasha rawan razan reham rola roula ruba rahaf sahar salma samar samira sana sanaa shahd shaima siham suha soha sumaya
 sumayah suad souad tala tamara widad yara yasmin yasmine jasmine zahra zahraa zeina joumana jumana jana lulwa lujain loujain ghada ghadeer abeer
 afnan alia aliya amani amira ameera arwa asma asmaa bayan bushra dalal doaa duaa eman iman hessa haifa hind jamila jawaher joud kholoud lubna
 maysoon mayada nahla nouf nuha raghad randa safa safaa samah sawsan shatha shaden wejdan yousra yusra amal farah hayat rahma anoud alanoud mashael
+`);
+const LATIN_MEN = words(`
 james john robert michael david richard joseph thomas charles christopher daniel matthew anthony steven paul andrew joshua kenneth kevin brian
 george edward ronald timothy jason jeffrey ryan jacob gary nicholas eric jonathan stephen larry justin scott brandon benjamin samuel gregory
 alexander patrick dennis jerry tyler aaron jose adam nathan henry douglas zachary peter kyle walter ethan jeremy harold keith christian roger noah
 gerald carl terry sean austin arthur lawrence jesse dylan bryan joe billy bruce albert gabriel logan alan juan wayne roy ralph randy
 eugene vincent russell elijah louis bobby philip johnny oliver liam lucas leo sam ben dan tony marc nicolas julien karl
+`);
+const LATIN_WOMEN = words(`
 mary patricia jennifer linda elizabeth barbara susan jessica karen nancy lisa betty margaret sandra ashley kimberly emily donna michelle amanda
 dorothy melissa deborah stephanie rebecca sharon laura cynthia kathleen amy angela shirley anna brenda pamela emma nicole helen samantha katherine
 christine debra rachel carolyn janet catherine maria heather diane ruth julie olivia joyce virginia victoria kelly lauren christina joan evelyn
 judith megan andrea cheryl hannah jacqueline martha gloria teresa ann madison frances kathryn janice abigail alice judy sophia denise marie
 danielle natalie beverly diana brittany theresa kayla alexis lori isabella charlotte mia chloe zoe claire sophie lucy ella nina julia
 `);
+export const GIVEN_LATIN_GROUPS = { arabMen: LATIN_ARAB_MEN, arabWomen: LATIN_ARAB_WOMEN, men: LATIN_MEN, women: LATIN_WOMEN } as const;
+export const GIVEN_LATIN = new Set([...LATIN_ARAB_MEN, ...LATIN_ARAB_WOMEN, ...LATIN_MEN, ...LATIN_WOMEN]);
 
-export const GIVEN_ARABIC = words(`
+const ARABIC_MEN = words(`
 محمد احمد محمود مصطفى مصطفي علي عمر عثمان خالد عبدالله عبدالرحمن عبدالعزيز عبدالكريم عبدالرحيم عبدالمجيد عبدالاله عبدالهادي عبدالمحسن عبداللطيف
 عبدالملك فيصل فهد سعود سلطان تركي ناصر سلمان سامي سمير رامي رمزي رامز فادي هادي هاني زياد زيد زين يوسف ابراهيم اسماعيل اسحاق يعقوب موسى
 عيسى هارون سليمان حمزه حمد حمدان حامد ماجد وليد وائل طارق بسام باسم بلال انس انور ايمن عامر امير عدنان عمار عمرو اشرف ايوب بدر بندر بشار
 بشير فارس فواز فراس غسان حبيب هيثم حسين حسام عماد اياد جمال جواد كمال خليل لؤي ماهر مالك منصور مروان مازن مهند منير مراد نبيل نادر ناجي
 نواف نزار اسامه قاسم ربيع رائد رفيق راكان راشد ريان رياض رضا سعد صلاح سليم سامح شادي طلال تامر تميم توفيق وسيم يحيى يحيي ياسر يونس زكريا
 زهير متعب مشعل مشاري نايف ثامر سطام هشام غازي فؤاد وسام جاد شربل ايلي الياس جورج ميشال طوني انطوان بيار نجيب
+`);
+const ARABIC_WOMEN = words(`
 فاطمه عائشه خديجه مريم زينب نوره ساره ريم لينا لانا دانه دانا ديما دينا رنا رانيا هاله هناء هبه ليلى ليلي لمى لمياء مها منال ناديه نجلاء
 نوال نسرين رشا روان رزان ريهام رولا ربى رهف سحر سلمى سمر سميره سناء شهد شيماء سهام سهى سميه سعاد تالا تمارا وداد يارا ياسمين زهراء زينه
 جمانه جنى جنا لولوه لجين غاده غدير عبير افنان عاليه اماني اميره اروى اسماء بيان بشرى دلال دعاء ايمان حصه هيفاء هند جميله جواهر جود خلود
 لبنى ميسون مياده نهله نوف نهى رغد رنده صفاء سماح سوسن شذى شادن وجدان وئام يسرى رحاب نجود العنود عنود مشاعل الجوهره ريما
 `);
+export const GIVEN_ARABIC_GROUPS = { men: ARABIC_MEN, women: ARABIC_WOMEN } as const;
+export const GIVEN_ARABIC = new Set([...ARABIC_MEN, ...ARABIC_WOMEN]);
 
 /** Title or relation words after which the next word is a name. */
 export const CUE_LATIN_TITLE = words('mr mrs ms miss dr doctor prof professor eng sheikh sheikha sheik madam sir uncle aunt auntie');
