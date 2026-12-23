@@ -204,7 +204,7 @@ Limits, stated plainly:
 - Text only. Images, audio, files, tool calls and function calls are refused, because they can carry private data the gateway cannot hide. Nothing is sent when it refuses.
 - Only settings that carry no text are forwarded (temperature, top_p, max_tokens, stop, n, seed, penalties). Anything else the client sends, such as `user` or `metadata`, is dropped.
 - Streaming is real: words arrive as the provider writes them, with the real values put back in each piece. A placeholder cut in two by the network is held back until it is whole. The receipt is written when the stream ends. If a stream breaks part way, the client gets an error event and the call is receipted as an error.
-- Tokens do not expire. Revoke a person and their token stops on their next call. There is no single sign-on, no email invite and no per-person spending limit yet.
+- Tokens do not expire. Revoke a person and their token stops on their next call. There is no single sign-on and no email invite. The per-person limit is bytes per day, not money.
 - Access is per person, not per document: NOAI decides who may use AI, which models and whether they see real values. It does not decide which files someone may ask about.
 
 ### A chat page, nothing else to install
@@ -242,6 +242,8 @@ npm run staff -- set amal --hide-real        # --show-real to undo
 ```
 
 People with no setting may do everything, as before. People listed in `NOAI_GATEWAY_TOKENS` always have full access; use `npm run staff` for anyone whose access should be limited. An admin cannot pause themselves.
+
+Finer policy per person (a daily byte limit, kinds that are never sent, which kinds come back as real values, alerts on large requests, local only), routing of sensitive requests to a model on the company's own network, and exports of the record as JSON Lines, syslog or a PDPL processing report are in [docs/noai-plus.md](docs/noai-plus.md). Tests: `test/policy.test.ts`, `test/exports.test.ts`.
 
 The receipts page is `http://127.0.0.1:7794/admin`. An admin signs in with name and password and sees: whether the chain is intact (red and the entry number if anything was edited), calls, bytes and hidden values per person, and the latest 200 calls. "Read what was sent" shows the redacted text that left, never the real values. Admins can revoke people and set what each one may do (below); nobody can revoke or pause themselves. Five wrong passwords lock that name for five minutes. The session cookie is HttpOnly and SameSite=Strict, the page refuses any Host that is not the machine's own (DNS rebinding), and it puts server text on the screen as text only. A staff token cannot read receipts.
 
