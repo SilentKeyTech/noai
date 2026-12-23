@@ -11,6 +11,9 @@ import { type McpContext, revealOnly } from '../src/mcp.ts';
 import { createMcpServer } from '../src/mcp-serve.ts';
 import { addNote, createVault, readDisclosure, readNotes } from '../src/vault.ts';
 
+// The model replies scripted here use bracket placeholders, so stand-ins are off. They have their own file, test/surrogates.test.ts.
+process.env.NOAI_SURROGATES = '0';
+
 process.env.NOAI_MODEL_DIR = join(tmpdir(), 'noai-no-model-here');
 
 const TOKEN = 'test-token-0123456789abcdefghij';

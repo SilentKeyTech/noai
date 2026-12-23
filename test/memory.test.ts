@@ -12,6 +12,9 @@ import { Bm25Retriever, HybridRetriever } from '../src/retrieve.ts';
 import type { Note } from '../src/types.ts';
 import { addNote, createVault, forgetNote, openVault, readNotes } from '../src/vault.ts';
 
+// The model replies scripted here use bracket placeholders, so stand-ins are off. They have their own file, test/surrogates.test.ts.
+process.env.NOAI_SURROGATES = '0';
+
 const dirs: string[] = [];
 async function tmp(): Promise<string> {
   const d = await mkdtemp(join(tmpdir(), 'noai-mem-'));

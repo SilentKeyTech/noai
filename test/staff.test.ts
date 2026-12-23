@@ -14,6 +14,9 @@ import { createGatewayServer } from '../src/gateway-serve.ts';
 import { addStaff, authenticateToken, checkPassword, readStaff, revokeStaff, staffPath } from '../src/staff.ts';
 import { createVault } from '../src/vault.ts';
 
+// The admin page is tested with bracket placeholders. Stand-ins have their own file, test/surrogates.test.ts.
+process.env.NOAI_SURROGATES = '0';
+
 const dirs: string[] = [];
 after(async () => {
   for (const d of dirs) await rm(d, { recursive: true, force: true });

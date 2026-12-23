@@ -260,9 +260,16 @@ export function scrubSecrets(v: OpenVault, t: string): string {
   return out;
 }
 
-/** Restore only the kinds the owner allowed for MCP clients. */
-export function revealOnly(raw: string, restore: Map<string, string>, kinds: string[]): string {
-  const allowed = new Map([...restore].filter(([ph]) => kinds.includes(ph.slice(1).replace(/_\d+\]$/, ''))));
+/**
+ * Restore only the kinds the owner allowed for MCP clients. A value of any
+ * other kind stays as its bracket placeholder: when the model saw a stand-in
+ * (src/surrogates.ts), `labels` names the placeholder it stands for, and the
+ * client gets that, never a made-up name it could take for a real one.
+ */
+export function revealOnly(raw: string, restore: Map<string, string>, kinds: string[], labels?: Map<string, string>): string {
+  const label = (k: string): string => labels?.get(k) ?? k;
+  const kindOf = (k: string): string => label(k).slice(1).replace(/_\d+\]$/, '');
+  const allowed = new Map([...restore].map(([k, v]): [string, string] => [k, kinds.includes(kindOf(k)) ? v : label(k)]).filter(([k, v]) => k !== v));
   return rehydrate(raw, allowed);
 }
 
@@ -343,7 +350,7 @@ async function callTool(ctx: McpContext, session: McpSession, name: string, args
       // Start from what the model said, placeholders intact, and drop the lines meant for the device.
       // Citations like [P1] point at passages the assistant never sees, so they go too.
       const spoken = splitMemories(splitReminders(r.rawAnswer).answer).answer.replace(/\s*\(?\[P\d+\](?:,\s*\[P\d+\])*\)?/g, '');
-      const handed = scrubSecrets(ctx.vault, revealOnly(spoken, r.restore, ctx.reveal));
+      const handed = scrubSecrets(ctx.vault, revealOnly(spoken, r.restore, ctx.reveal, r.labels));
       const handover = await receiptHandover(ctx.vault, root, session.client, handed, r.signed.receipt.sources);
       const notes = [
         r.reminders.length ? `Reminder set for ${r.reminders.map((n) => n.title).join(', ')}.` : '',

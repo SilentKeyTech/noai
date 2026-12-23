@@ -17,6 +17,9 @@ import { redact, rehydrate, StreamRehydrator } from '../src/redact.ts';
 import { addStaff } from '../src/staff.ts';
 import { createVault } from '../src/vault.ts';
 
+// The model replies scripted here use bracket placeholders, so stand-ins are off. They have their own file, test/surrogates.test.ts.
+process.env.NOAI_SURROGATES = '0';
+
 const dirs: string[] = [];
 after(async () => {
   for (const d of dirs) await rm(d, { recursive: true, force: true });

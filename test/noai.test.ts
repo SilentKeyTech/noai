@@ -12,6 +12,9 @@ import { redact, redactAll, rehydrate } from '../src/redact.ts';
 import { Bm25Retriever, chunkNote } from '../src/retrieve.ts';
 import { addNote, createVault, openVault, readDisclosure, readNotes } from '../src/vault.ts';
 
+// The model replies scripted here use bracket placeholders, so stand-ins are off. They have their own file, test/surrogates.test.ts.
+process.env.NOAI_SURROGATES = '0';
+
 // These tests pin BM25 so their disclosure assertions do not depend on whether
 // the embedding model is installed. test/memory.test.ts covers the hybrid path.
 process.env.NOAI_MODEL_DIR = join(tmpdir(), 'noai-no-model-here');

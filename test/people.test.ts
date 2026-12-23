@@ -22,6 +22,9 @@ import { memoryStore } from '../web/app/lib/store.js';
 // @ts-expect-error plain JavaScript module
 import { addNote as webAddNote, createVault as webCreateVault } from '../web/app/lib/vault.js';
 
+// The model replies scripted here use bracket placeholders, so stand-ins are off. They have their own file, test/surrogates.test.ts.
+process.env.NOAI_SURROGATES = '0';
+
 process.env.NOAI_MODEL_DIR = join(tmpdir(), 'noai-no-model-here');
 
 const dirs: string[] = [];

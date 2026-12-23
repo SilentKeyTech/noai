@@ -3,7 +3,7 @@
  * and test/gate.test.ts fails the build if any other file calls fetch.
  *
  * Every outbound call passes through here in this order:
- *   1. redact   on device, values replaced with placeholders
+ *   1. redact   on device, values replaced with stand-ins or placeholders
  *   2. budget   refuse anything larger than the configured ceiling
  *   3. hash     sha256 of the exact bytes about to leave
  *   4. send     to NVIDIA Nemotron on Nebius Token Factory
@@ -16,8 +16,9 @@
  */
 import { newId, sha256 } from './crypto.ts';
 import { append } from './ledger.ts';
-import { DEFAULT_MODEL, FAST_MODEL, prepareDisclosure, requestBody, stripThinking } from './prompt.ts';
+import { DEFAULT_MODEL, FAST_MODEL, prepareDisclosure, requestBody, stripThinking, SYSTEM, SYSTEM_SURROGATES } from './prompt.ts';
 import { type RedactOptions, redactAll, rehydrate, StreamRehydrator } from './redact.ts';
+import { withSurrogates } from './surrogates.ts';
 
 export { buildPrompt, DEFAULT_MODEL, FAST_MODEL, stripThinking } from './prompt.ts';
 import type { Chunk, DisclosureReceipt, LedgerEntry, Placement, SecretUseReceipt, SignedDisclosure } from './types.ts';
@@ -118,8 +119,10 @@ export interface GateResult {
   model: string;
   /** true when the main model failed and the fallback answered */
   fellBack: boolean;
-  /** placeholder -> real value, never leaves this process. Lets a caller restore only some kinds. */
+  /** placeholder or stand-in -> real value, never leaves this process. Lets a caller restore only some kinds. */
   restore: Map<string, string>;
+  /** each key of `restore` -> its bracket placeholder, which names the kind */
+  labels: Map<string, string>;
 }
 
 export class GateRefused extends Error {}
@@ -238,17 +241,27 @@ export class GatewayError extends Error {
 }
 
 /**
- * What the model is told about the placeholders in this conversation. It names
- * the ones that exist and no others: the old note gave [EMAIL_1] and [PHONE_1]
- * as examples, and in a rehearsal on 23 Dec 2026 the model signed a bank letter
- * with them, and gave a customer's own phone as the bank's number.
+ * What the model is told about the hidden values in this conversation. With
+ * stand-ins (src/surrogates.ts) it is told that names and details are stand-ins
+ * to use as written, and the brackets that remain (a secret, a medical term)
+ * are named. With brackets only, it is told the placeholders that exist and no
+ * others: the old note gave [EMAIL_1] and [PHONE_1] as examples, and in a
+ * rehearsal on 23 Dec 2026 the model signed a bank letter with them, and gave
+ * a customer's own phone as the bank's number.
  */
 const LISTED_PLACEHOLDERS = 40;
-function placeholderNote(names: string[]): string {
+function placeholderNote(labels: Map<string, string>): string {
   const gap = "If the answer needs a detail nobody gave you, such as the company's own phone, email or name, leave it out or write a plain blank: ________.";
-  if (names.length === 0) return gap;
-  const listed = names.slice(0, LISTED_PLACEHOLDERS).join(', ') + (names.length > LISTED_PLACEHOLDERS ? ', and the others of the same form in the messages' : '');
-  return `Private details in this conversation were replaced by placeholders before you saw them. These are the only placeholders: ${listed}. Copy one exactly as written, never guess what it stands for, and never make up another. Each belongs to the person it was written about, not to whoever sends the answer: a customer's phone is not the company's phone, so never put it in a signature or as a number to call. ${gap}`;
+  const owned = "Each belongs to the person it was written about, not to whoever sends the answer: a customer's phone is not the company's phone, so never put it in a signature or as a number to call.";
+  const brackets = [...new Set([...labels].filter(([k, l]) => k === l).map(([k]) => k))];
+  const standIns = [...labels].some(([k, l]) => k !== l);
+  const listed = brackets.slice(0, LISTED_PLACEHOLDERS).join(', ') + (brackets.length > LISTED_PLACEHOLDERS ? ', and the others of the same form in the messages' : '');
+  if (standIns) {
+    const kept = brackets.length ? ` Values written as ${listed} are placeholders for details left out entirely: copy one exactly as written, never guess what it stands for, and never make up another.` : '';
+    return `The names and personal details in this conversation (people, companies, places, contact details, numbers, dates of birth) are stand-ins, put in before you saw it in place of the real ones. Use each exactly as written: do not correct its spelling, do not change its format, and never guess who or what is really meant.${kept} ${owned} ${gap}`;
+  }
+  if (brackets.length === 0) return gap;
+  return `Private details in this conversation were replaced by placeholders before you saw them. These are the only placeholders: ${listed}. Copy one exactly as written, never guess what it stands for, and never make up another. ${owned} ${gap}`;
 }
 const GATEWAY_ROLES = new Set(['system', 'developer', 'user', 'assistant']);
 /** Settings that carry no private text. Anything else the client sends is dropped, not forwarded. */
@@ -279,7 +292,7 @@ function gatewaySerial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** Redact every message with one placeholder space and build the body that will leave. */
-function gatewayBody(req: Record<string, unknown>, cfg: GatewayConfig, known: RedactOptions, stream = false): { body: string; model: string; counts: Record<string, number>; map: Map<string, string> } {
+function gatewayBody(req: Record<string, unknown>, cfg: GatewayConfig, known: RedactOptions, stream = false): { body: string; model: string; counts: Record<string, number>; map: Map<string, string>; labels: Map<string, string> } {
   for (const k of GATEWAY_REFUSED) {
     if (req[k] !== undefined) throw new GatewayError(`"${k}" is not supported by the NOAI gateway: tool calls can carry private data it cannot hide. Nothing was sent.`, 400);
   }
@@ -315,9 +328,17 @@ function gatewayBody(req: Record<string, unknown>, cfg: GatewayConfig, known: Re
   const model = typeof req.model === 'string' && req.model ? req.model : cfg.model;
   const params: Record<string, unknown> = {};
   for (const k of GATEWAY_PARAMS) if (req[k] !== undefined) params[k] = req[k];
-  const body = JSON.stringify({ model, ...params, ...(stream ? { stream: true } : {}), messages: [{ role: 'system', content: placeholderNote([...red.map.keys()]) }, ...out] });
-  return { body, model, counts: red.counts, map: red.map };
+  const body = JSON.stringify({ model, ...params, ...(stream ? { stream: true } : {}), messages: [{ role: 'system', content: placeholderNote(red.labels) }, ...out] });
+  return { body, model, counts: red.counts, map: red.map, labels: red.labels };
 }
+
+/**
+ * The map for a person who may not see the real values: nothing is put back,
+ * and a stand-in the model saw is turned into its bracket placeholder, so the
+ * answer shows [EMAIL_1] as it always did and never a made-up address that
+ * could be taken for a real one.
+ */
+const bracketsOnly = (labels: Map<string, string>): Map<string, string> => new Map([...labels].filter(([k, l]) => k !== l));
 
 /** 2. budget, checked before any byte leaves */
 function checkBudget(body: string, cfg: GatewayConfig): number {
@@ -432,8 +453,8 @@ export async function forwardChat(
 ): Promise<GatewayResult> {
   const started = Date.now();
   if (!cfg.apiKey) throw new GatewayError('The gateway has no upstream key (NOAI_GATEWAY_KEY or NEBIUS_API_KEY). Nothing was sent.', 503);
-  const { body, model, counts, map: hidden } = gatewayBody(req, cfg, known);
-  const map = access.showReal === false ? new Map<string, string>() : hidden;
+  const { body, model, counts, map: hidden, labels } = gatewayBody(req, cfg, withSurrogates(v, known));
+  const map = access.showReal === false ? bracketsOnly(labels) : hidden;
   checkBudget(body, cfg);
 
   const attempt = async (up: GatewayUpstream, body: string, deadlineMs: number, fellBack: boolean, canFallBack: boolean): Promise<GatewayResult> => {
@@ -554,8 +575,8 @@ export async function forwardChatStream(
 ): Promise<GatewayStreamResult> {
   const started = Date.now();
   if (!cfg.apiKey) throw new GatewayError('The gateway has no upstream key (NOAI_GATEWAY_KEY or NEBIUS_API_KEY). Nothing was sent.', 503);
-  const { body, model, counts, map: hidden } = gatewayBody(req, cfg, known, true);
-  const map = access.showReal === false ? new Map<string, string>() : hidden;
+  const { body, model, counts, map: hidden, labels } = gatewayBody(req, cfg, withSurrogates(v, known), true);
+  const map = access.showReal === false ? bracketsOnly(labels) : hidden;
   checkBudget(body, cfg);
 
   const attempt = async (up: GatewayUpstream, body: string, fellBack: boolean, canFallBack: boolean): Promise<GatewayStreamResult> => {
@@ -713,7 +734,9 @@ export async function disclose(
     chunks = chunks.map((c) => ({ ...c, text: redactSecrets(c.text, secrets).text }));
     for (const s of secrets) scrub(s.value);
   }
-  const red = prepareDisclosure(question, chunks, known);
+  const hidden = withSurrogates(v, known);
+  const red = prepareDisclosure(question, chunks, hidden);
+  const system = hidden.surrogates ? SYSTEM_SURROGATES : SYSTEM;
   const disclosed = red.disclosed;
   const completionsUrl = (base: string) => `${base.replace(/\/$/, '')}/chat/completions`;
   const url = completionsUrl(cfg.baseUrl);
@@ -754,7 +777,7 @@ export async function disclose(
 
   const attempt = async (target: Target) => {
     const { model } = target;
-    const body = requestBody(model, cfg.maxTokens, disclosed);
+    const body = requestBody(model, cfg.maxTokens, disclosed, system);
     // 2. budget, checked before any byte leaves
     const payloadBytes = Buffer.byteLength(body, 'utf8');
     if (payloadBytes > cfg.maxPayloadBytes) {
@@ -828,7 +851,7 @@ export async function disclose(
   }
 
   // 6. rehydrate on device
-  return { answer: rehydrate(out.rawAnswer, red.map), rawAnswer: out.rawAnswer, disclosed, signed: out.signed, entry: out.entry, ms: Date.now() - started, model, fellBack, restore: red.map };
+  return { answer: rehydrate(out.rawAnswer, red.map), rawAnswer: out.rawAnswer, disclosed, signed: out.signed, entry: out.entry, ms: Date.now() - started, model, fellBack, restore: red.map, labels: red.labels };
 }
 
 // ---------------------------------------------------------------------------

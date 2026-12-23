@@ -17,6 +17,9 @@ import { readLedger, readReceipts, verifyLedger } from '../src/ledger.ts';
 import { addStaff, revokeStaff } from '../src/staff.ts';
 import { addNote, createVault, readDisclosure } from '../src/vault.ts';
 
+// These tests are about the bracket placeholders themselves. Stand-ins have their own file, test/surrogates.test.ts.
+process.env.NOAI_SURROGATES = '0';
+
 const dirs: string[] = [];
 after(async () => {
   for (const d of dirs) await rm(d, { recursive: true, force: true });

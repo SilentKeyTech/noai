@@ -31,16 +31,18 @@ A personal assistant is only useful if it knows your life: your health notes, yo
                       │  picks the smallest set of relevant passages
                       ▼
                EGRESS GATE  (src/gate.ts, the only file allowed to use the network)
-                 1. redact    names, emails, phones, IDs, IBANs, cards, keys become [PERSON_1] etc.
+                 1. redact    names, emails, phones, IDs, IBANs, cards become realistic stand-ins; keys become [SECRET_1]
                  2. budget    refuse anything over the byte ceiling
                  3. hash      sha256 of the exact bytes about to leave
                  4. send  ──► NVIDIA Nemotron 3.5 Super on Nebius Token Factory
                  5. receipt   Ed25519 signed, hash chained, sealed copy kept locally
-                 6. rehydrate placeholders back to real values, on device
+                 6. rehydrate stand-ins and placeholders back to real values, on device
                       │
                       ▼
- answer with your real data ◄── the model only ever saw placeholders
+ answer with your real data ◄── the model only ever saw stand-ins and placeholders
 ```
+
+What the model reads is not `[PERSON_1]` but a stand-in of the same shape: a hidden name becomes another name of the same script and gender cue, an email becomes an address at example.com, a phone keeps its country code and format, an IBAN is a valid IBAN of the same country and bank with another account, a card number passes the Luhn check, a date of birth keeps its format and era, and a company, hospital or address becomes an invented one. Models answer plainly to a name and badly to a bracket, and they stop echoing brackets. Stand-ins are drawn with HMAC-SHA256 under a key derived from the vault's master key, so the same real value gets the same stand-in in every session of one vault and a different one in any other vault; nothing is added to the vault file. A stand-in is never a word or number already in the text, a person the vault knows, or another stand-in. Passwords, keys and medical terms keep their brackets: nothing is invented that could pass for a working secret or a diagnosis. When the answer comes back, the real values are put in even where the model attached an Arabic prefix (وسامي), an English 's or a plural s, or spaced a number differently. Set `NOAI_SURROGATES=0` to get the bracket placeholders back everywhere (tests: `test/surrogates.test.ts`).
 
 The demo is a split screen. On the left, you ask and get an answer. On the right, a live receipt tape shows every disclosure: how many bytes left, which passages, what was redacted, and exactly what the model saw. Press **Tamper with the log** and chain verification turns red, naming the entry that was edited.
 
