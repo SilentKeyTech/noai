@@ -15,7 +15,10 @@
  * and nowhere else, and only on the way out.
  */
 import { newId, sha256 } from './crypto.ts';
+import { detectPeople, type NameDetector, readings } from './detect.ts';
+import { GuessDetector } from './guess.ts';
 import { append } from './ledger.ts';
+import { loadNer } from './ner.ts';
 import { DEFAULT_MODEL, FAST_MODEL, prepareDisclosure, requestBody, stripThinking } from './prompt.ts';
 import { type RedactOptions, redactAll, rehydrate, StreamRehydrator } from './redact.ts';
 
@@ -55,6 +58,12 @@ export interface GateConfig {
   fallbackProviderModel?: string;
   /** how long to wait for the main model before falling back, in ms */
   timeoutMs?: number;
+  /**
+   * The second readings for names that run before redaction, see detect.ts.
+   * Unset, the ones NOAI_DETECT names: the heuristic reading, and the NER
+   * model when it is installed and pinned. Set, exactly these, for a test.
+   */
+  detectors?: NameDetector[];
 }
 
 export function configFromEnv(root: string): GateConfig {
@@ -693,6 +702,27 @@ export async function forwardChatStream(
   );
 }
 
+let nerPromise: Promise<NameDetector | null> | null = null;
+
+/**
+ * The detectors NOAI_DETECT turns on (default rules,guess,ner): the heuristic
+ * reading, with the vault's people as the names it may pair a new one with,
+ * and the NER model, loaded once per process and left out when it is not on
+ * disk or not pinned. A model that does not match its pinned hash throws here,
+ * before anything is redacted or sent.
+ */
+export async function nameDetectors(known: RedactOptions = {}, env = process.env.NOAI_DETECT): Promise<{ detectors: NameDetector[]; rules: boolean }> {
+  const on = readings(env);
+  const detectors: NameDetector[] = [];
+  if (on.has('guess')) detectors.push(new GuessDetector(known.people ?? []));
+  if (on.has('ner')) {
+    nerPromise ??= loadNer();
+    const ner = await nerPromise;
+    if (ner) detectors.push(ner);
+  }
+  return { detectors, rules: on.has('rules') };
+}
+
 export async function disclose(
   v: OpenVault,
   cfg: GateConfig,
@@ -713,6 +743,9 @@ export async function disclose(
     chunks = chunks.map((c) => ({ ...c, text: redactSecrets(c.text, secrets).text }));
     for (const s of secrets) scrub(s.value);
   }
+  // A second reading for names the rules miss, over the same texts the rules will read. Candidates only add.
+  const { detectors, rules } = cfg.detectors ? { detectors: cfg.detectors, rules: true } : await nameDetectors(known);
+  known = { ...known, people: await detectPeople([question, ...chunks.flatMap((c) => [c.title, c.text])], detectors, { people: known.people ?? [], rules }) };
   const red = prepareDisclosure(question, chunks, known);
   const disclosed = red.disclosed;
   const completionsUrl = (base: string) => `${base.replace(/\/$/, '')}/chat/completions`;
