@@ -23,6 +23,10 @@ import { memoryStore } from '../web/app/lib/store.js';
 import { addNote, createVault, openVault, readNotes, readProfile, saveProfile } from '../web/app/lib/vault.js';
 // @ts-expect-error plain JS module
 import { randomBytes, seal, utf8 } from '../web/app/lib/wcrypto.js';
+// @ts-expect-error plain JS module
+import { allow, deny, denyPassages, describeDeny, readDenyList } from '../web/app/lib/denylist.js';
+// @ts-expect-error plain JS module
+import { GateRefused } from '../web/app/lib/gate.js';
 
 const PASS = 'correct horse battery staple';
 const cfg = { relayUrl: 'https://noai.example/api/chat', model: 'nvidia/Nemotron-3.5-Super-VL', maxTokens: 4096, maxPayloadBytes: 8000 };
@@ -115,6 +119,72 @@ describe('browser gate', () => {
     const verdict = verifyLedger(await readLedger(store), await store.get('receipts'));
     assert.equal(verdict.valid, false);
     assert.equal(verdict.brokenAt, 1);
+  });
+});
+
+describe('browser preview and deny list', () => {
+  interface Seen { passages: { id: string; source: string; redactedText: string; kinds: Record<string, number> }[]; question: string; prompt: string; totals: { passages: number; redactions: Record<string, number>; bytes: number } }
+  async function two() {
+    const store = memoryStore();
+    const v = await createVault(store, PASS);
+    const family = await addNote(v, 'Family', 'Sami birthday is 22 November. Sami number +961 70 123 456.');
+    const lawyer = await addNote(v, 'Lawyer', 'Sami Haddad case file with the lawyer. Email karim@lawfirm.example, fee 850 USD.');
+    return { store, v, family, lawyer };
+  }
+
+  it('the hook sees redacted text with ids and kinds, a drop leaves a passage out, and the receipt counts it', async () => {
+    const { store, v, lawyer } = await two();
+    const { transport, sent } = fakeRelay('22 November. [P1]');
+    let seen: Seen | null = null;
+    const r = await respond(v, cfg, 'When is Sami birthday and the lawyer email?', {
+      transport,
+      preview: (p: Seen) => {
+        seen = p;
+        return { send: true, drop: p.passages.filter((x) => x.source === 'Lawyer').map((x) => x.id) };
+      },
+    });
+    const p = seen as unknown as Seen;
+    assert.equal(p.passages.length, 2);
+    for (const raw of ['123 456', 'karim@', 'Sami']) assert.ok(!JSON.stringify(p).includes(raw), raw);
+    assert.ok(p.passages.some((x) => x.id === `${lawyer.id}:0` && x.kinds.EMAIL === 1));
+    assert.ok(!sent[0]!.includes('case file') && !sent[0]!.includes('fee 850'));
+    assert.equal(r.signed.receipt.dropped, 1);
+    assert.equal(r.signed.receipt.sources.length, 1);
+    assert.equal(r.used, 1);
+    const verdict = verifyLedger(await readLedger(store), await store.get('receipts'));
+    assert.equal(verdict.valid, true, 'a receipt with dropped on it still verifies');
+  });
+
+  it('a cancel at the preview sends nothing and writes nothing', async () => {
+    const { store, v } = await two();
+    const { transport, sent } = fakeRelay('x');
+    await assert.rejects(respond(v, cfg, 'Sami birthday', { transport, preview: () => false }), (e: unknown) => e instanceof GateRefused && /preview/.test((e as Error).message));
+    assert.equal(sent.length, 0);
+    assert.equal((await readLedger(store)).length, 0);
+  });
+
+  it('the deny list in the store keeps a passage out before the preview, and holds no title in the clear', async () => {
+    const { store, v, lawyer } = await two();
+    const notes = await readNotes(v);
+    await denyPassages(store, [`${lawyer.id}:0`]);
+    const { transport, sent } = fakeRelay('22 November. [P1]');
+    let seen: Seen | null = null;
+    const r = await respond(v, cfg, 'When is Sami birthday and the lawyer email?', { transport, preview: (p: Seen) => ((seen = p), true) });
+    assert.equal((seen as unknown as Seen).passages.length, 1);
+    assert.ok(!sent[0]!.includes('case file'));
+    assert.equal(r.denied, 1);
+    const d = await deny(v, notes, 'Family');
+    assert.deepEqual([d.kind, d.changed], ['source', true]);
+    assert.ok(!JSON.stringify(await store.get('deny')).includes('Family'));
+    const lines = describeDeny(v, await readDenyList(store), notes);
+    assert.deepEqual(lines.map((l: { kind: string; title: string | null }) => [l.kind, l.title]), [['passage', 'Lawyer'], ['source', 'Family']]);
+    const { transport: t2, sent: s2 } = fakeRelay('I do not know.');
+    const out = await respond(v, cfg, 'When is Sami birthday?', { transport: t2 });
+    assert.ok(s2[0]!.includes('(none matched)'), 'a denied note still left');
+    assert.equal(out.denied, 2);
+    assert.equal((await allow(v, notes, lines[1]!.undo)).changed, true);
+    assert.equal((await allow(v, notes, lines[0]!.undo)).changed, true);
+    assert.equal(describeDeny(v, await readDenyList(store), notes).length, 0);
   });
 });
 
