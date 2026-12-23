@@ -25,6 +25,13 @@
   .bad { color: var(--bad-ink); }
   pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.55 var(--mono); background: var(--pre); border: 1px solid var(--pre-edge); border-radius: 12px; padding: 14px 16px; margin: 10px 0 0; color: var(--pre-ink); }
   #who { display: flex; gap: 10px; align-items: center; }
+  .policy { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; padding: 10px 0 4px; font-size: 13px; }
+  .policy label { color: var(--ink2); }
+  .policy .gw-field { width: 100%; max-width: 420px; }
+  .policy .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .exports { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .exports .gw-field { width: 150px; }
+  .exports a { color: var(--ink); }
 
   @media (max-width: 640px) {
     body { padding: 12px 10px 40px; }
@@ -58,8 +65,19 @@
   <section class="glass"><h2>By person</h2>
   <table><thead><tr><th>Person</th><th>Calls</th><th>Bytes sent</th><th>Failed</th><th>Hidden before sending</th></tr></thead><tbody id="perStaff"></tbody></table></section>
   <section class="glass"><h2>People and what they may do</h2>
-  <table><thead><tr><th>Name</th><th>Role</th><th>Added</th><th>AI use</th><th>Models</th><th>Real values</th><th></th></tr></thead><tbody id="staff"></tbody></table>
-  <div class="dim" style="margin-top:8px;font-size:13px">Paused: every AI call is refused, nothing is sent. Placeholders only: the answer keeps [PERSON_1] and the like, so that person never sees the real values. Changes apply on their next call. Add someone from the machine that runs the gateway: <span class="mono">npm run staff -- add &lt;name&gt;</span></div></section>
+  <table><thead><tr><th>Name</th><th>Role</th><th>Added</th><th>AI use</th><th>Models</th><th>Real values</th><th>Policy</th><th></th></tr></thead><tbody id="staff"></tbody></table>
+  <div class="dim" style="margin-top:8px;font-size:13px">Paused: every AI call is refused, nothing is sent. Placeholders only: the answer keeps [PERSON_1] and the like, so that person never sees the real values; a reveal list names the kinds that are still put back. Policy: a daily byte limit (UTC), kinds that refuse the request before anything is sent, a byte threshold that notes the call in alerts.jsonl, and local only, which keeps every request of that person on the local upstream. Changes apply on their next call. Add someone from the machine that runs the gateway: <span class="mono">npm run staff -- add &lt;name&gt;</span></div>
+  <div class="dim hidden" id="localNote" style="margin-top:6px;font-size:13px"></div></section>
+  <section class="glass"><h2>Exports</h2>
+  <div class="exports">
+    <label>From <input class="gw-field" id="expFrom" placeholder="YYYY-MM-DD"></label>
+    <label>To <input class="gw-field" id="expTo" placeholder="YYYY-MM-DD"></label>
+    <label>Person <input class="gw-field" id="expPerson" placeholder="all"></label>
+    <a id="expJsonl" href="/admin/api/export/receipts.jsonl" download>receipts.jsonl</a>
+    <a id="expSyslog" href="/admin/api/export/syslog.log" download>syslog.log</a>
+    <a id="expReport" href="/admin/api/export/report.md" download>report.md (PDPL)</a>
+  </div>
+  <div class="dim" style="margin-top:8px;font-size:13px">Read from the receipts, the chain and the alerts. Hashes, counts, names and times; never the text of a request. The same files from the machine: <span class="mono">npm run staff -- export jsonl|syslog|report</span></div></section>
   <section class="glass"><h2>Latest 200 calls</h2>
   <table><thead><tr><th>#</th><th>When</th><th>Who</th><th>Model</th><th>Bytes</th><th>Hidden</th><th></th></tr></thead><tbody id="tape"></tbody></table></section>
 </main>
@@ -78,7 +96,40 @@ const api = async (method, path, body) => {
 const row = (...cells) => { const tr = document.createElement('tr'); for (const c of cells) { const td = document.createElement('td'); td.append(c instanceof Node ? c : document.createTextNode(String(c))); tr.append(td); } return tr; };
 const chips = (o) => { const s = document.createElement('span'); const k = Object.entries(o || {}); if (!k.length) s.append(el('span', 'nothing', 'dim')); for (const [kind, n] of k) s.append(el('span', `${kind} ×${n}`, 'gw-chip')); return s; };
 
-const modelCell = (e) => { const s = el('span', e.model); if (e.fellBack) { s.append(' '); s.append(el('span', 'fallback', 'gw-chip')); } return s; };
+const modelCell = (e) => { const s = el('span', e.model); if (e.fellBack) { s.append(' '); s.append(el('span', 'fallback', 'gw-chip')); } if (e.route === 'local') { s.append(' '); s.append(el('span', 'local', 'gw-chip')); } return s; };
+const policyText = (p) => {
+  const parts = [];
+  if (p.dailyBytes !== null) parts.push(`${p.dailyBytes} bytes/day`);
+  if (p.kindsBlocked.length) parts.push(`blocks ${p.kindsBlocked.join(', ')}`);
+  if (p.alertAbove !== null) parts.push(`alert above ${p.alertAbove}`);
+  if (p.localOnly) parts.push('local only');
+  return parts.length ? parts.join('; ') : 'no limits';
+};
+const field = (value, placeholder) => { const i = document.createElement('input'); i.className = 'gw-field'; i.value = value; i.placeholder = placeholder; return i; };
+/** The inline editor for one person's policy. Empty fields mean no limit. */
+function policyEditor(name, p, save) {
+  const box = el('div', undefined, 'policy hidden');
+  const daily = field(p.dailyBytes === null ? '' : String(p.dailyBytes), 'bytes per UTC day, empty for no limit');
+  const blocked = field(p.kindsBlocked.join(', '), 'kinds that refuse the request, e.g. MEDICAL, IBAN');
+  const reveal = field(p.revealKinds ? p.revealKinds.join(', ') : '', 'kinds still put back when real values are hidden');
+  const above = field(p.alertAbove === null ? '' : String(p.alertAbove), 'bytes; a bigger request is noted in alerts.jsonl');
+  const local = document.createElement('input'); local.type = 'checkbox'; local.checked = p.localOnly;
+  const kinds = (v) => v.split(',').map((k) => k.trim().toUpperCase()).filter(Boolean);
+  const bytes = (v) => { const t = v.trim(); if (!t) return null; if (!/^\d+$/.test(t)) throw new Error('A byte limit is a whole number.'); return Number(t); };
+  const ok = el('button', 'Save', 'gw-btn');
+  ok.onclick = () => {
+    try {
+      const patch = { dailyBytes: bytes(daily.value), kindsBlocked: kinds(blocked.value), revealKinds: kinds(reveal.value), alertAbove: bytes(above.value), localOnly: local.checked };
+      // A reveal list only means something when the real values are otherwise hidden.
+      if (patch.revealKinds.length) patch.showReal = false;
+      save(name, patch);
+    } catch (x) { alert(x.message); }
+  };
+  const localRow = el('span', undefined, 'row'); localRow.append(local, el('span', 'every request of this person goes to the local upstream (refused if none is configured)', 'dim'));
+  for (const [label, input] of [['Daily limit', daily], ['Blocked kinds', blocked], ['Reveal kinds', reveal], ['Alert above', above], ['Local only', localRow]]) { box.append(el('label', label), input); }
+  box.append(el('span'), ok);
+  return box;
+}
 async function load() {
   const s = await api('GET', '/admin/api/summary');
   $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('who').classList.remove('hidden');
@@ -90,7 +141,7 @@ async function load() {
   $('staff').replaceChildren(...s.staff.map((p) => {
     const act = el('span');
     if (!p.revokedAt && p.name !== s.admin) { const b = el('button', 'Revoke', 'gw-btn danger'); b.onclick = async () => { if (confirm('Revoke ' + p.name + '? Their token stops working on their next call.')) { await api('POST', '/admin/api/revoke', { name: p.name }); load(); } }; act.append(b); }
-    if (p.revokedAt) return row(p.name, p.role, el('span', 'revoked ' + p.revokedAt.slice(0, 10), 'bad'), '-', '-', '-', act);
+    if (p.revokedAt) return [row(p.name, p.role, el('span', 'revoked ' + p.revokedAt.slice(0, 10), 'bad'), '-', '-', '-', '-', act)];
     const a = p.access;
     const use = p.name === s.admin ? el('span', 'on') : toggle(a.paused ? 'Paused, resume' : 'On, pause', a.paused ? 'danger' : 'ghost', () => setAccess(p.name, { paused: !a.paused }));
     const models = el('span');
@@ -99,9 +150,19 @@ async function load() {
       const v = prompt('Models ' + p.name + ' may use, separated by commas. Leave empty for all.\nAvailable: ' + s.models.join(', '), a.models ? a.models.join(', ') : '');
       if (v !== null) setAccess(p.name, { models: v.trim() ? v.split(',').map((m) => m.trim()).filter(Boolean) : null });
     }));
-    const real = toggle(a.showReal ? 'Shown, hide' : 'Placeholders only, show', a.showReal ? 'ghost' : 'danger', () => setAccess(p.name, { showReal: !a.showReal }));
-    return row(p.name, p.role, p.createdAt.slice(0, 10), use, models, real, act);
-  }));
+    const real = el('span');
+    real.append(toggle(a.showReal ? 'Shown, hide' : 'Placeholders only, show', a.showReal ? 'ghost' : 'danger', () => setAccess(p.name, { showReal: !a.showReal })));
+    if (!a.showReal && p.policy.revealKinds) { real.append(' '); real.append(el('span', 'except ' + p.policy.revealKinds.join(', '), 'gw-chip')); }
+    const editor = policyEditor(p.name, p.policy, setAccess);
+    const policy = el('span');
+    policy.append(el('span', policyText(p.policy), p.policy.dailyBytes === null && !p.policy.kindsBlocked.length && p.policy.alertAbove === null && !p.policy.localOnly ? 'dim' : ''), ' ');
+    policy.append(toggle('Change', 'ghost', () => editor.classList.toggle('hidden')));
+    const main = row(p.name, p.role, p.createdAt.slice(0, 10), use, models, real, policy, act);
+    const more = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 8; td.append(editor); more.append(td);
+    return [main, more];
+  }).flat());
+  const note = $('localNote');
+  if (s.localUpstream) { note.textContent = `Local upstream: ${s.localUpstream.model}. A request holding ${s.localUpstream.kinds.join(', ')} values goes there instead of the cloud, with no fallback.`; note.classList.remove('hidden'); } else { note.classList.add('hidden'); }
   $('tape').replaceChildren(...s.entries.flatMap((e) => {
     const detail = el('pre'); detail.classList.add('hidden');
     const b = el('button', 'Read what was sent', 'gw-btn ghost');
@@ -120,6 +181,15 @@ async function login() {
   try { await api('POST', '/admin/api/login', { name: $('name').value, password: $('password').value }); $('password').value = ''; await load(); }
   catch (e) { $('loginErr').textContent = e.message; }
 }
+const exportLinks = () => {
+  const q = new URLSearchParams();
+  for (const [k, id] of [['from', 'expFrom'], ['to', 'expTo'], ['person', 'expPerson']]) { const v = $(id).value.trim(); if (v) q.set(k, v); }
+  const suffix = q.toString() ? '?' + q.toString() : '';
+  $('expJsonl').href = '/admin/api/export/receipts.jsonl' + suffix;
+  $('expSyslog').href = '/admin/api/export/syslog.log' + suffix;
+  $('expReport').href = '/admin/api/export/report.md' + suffix;
+};
+for (const id of ['expFrom', 'expTo', 'expPerson']) $(id).oninput = exportLinks;
 $('go').onclick = login;
 $('password').onkeydown = (e) => { if (e.key === 'Enter') login(); };
 $('logout').onclick = async () => { await api('POST', '/admin/api/logout'); location.reload(); };
