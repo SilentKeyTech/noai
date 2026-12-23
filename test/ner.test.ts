@@ -21,6 +21,9 @@ import { redactAll } from '../src/redact.ts';
 import { addNote, createVault } from '../src/vault.ts';
 import { parseVocab } from '../src/vector.ts';
 
+// The scripted replies below use bracket placeholders, so this file runs the gate in bracket mode.
+process.env.NOAI_SURROGATES = '0';
+
 process.env.NOAI_MODEL_DIR = join(tmpdir(), 'noai-no-model-here');
 
 const dirs: string[] = [];
