@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify [checkpoint] | checkpoint [out] | serve
+ * noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify [checkpoint] | checkpoint [out] | anchor | serve
  *
  * The passphrase comes from NOAI_PASSPHRASE. The Nebius key from NEBIUS_API_KEY
  * (npm scripts load .env, which is gitignored).
@@ -12,7 +12,10 @@ import { scrub } from './crypto.ts';
 import { importFile } from './importer.ts';
 import { noaiHome } from './home.ts';
 import { knownPeople } from './people.ts';
+import { anchorLine, anchorsPath, appendAnchor, keyFingerprint, makeAnchor, readAnchors, verifyAnchors } from './anchor.ts';
 import { makeCheckpoint, readLedger, readReceipts, type SignedCheckpoint, verifyLedgerComplete } from './ledger.ts';
+import { verifyRelaySignatures } from './relay-signature.ts';
+import type { SignedReceipt } from './types.ts';
 import { addNote, closeVault, createVault, openVault, readNotes, signerFingerprint, unwrapPrivateKey } from './vault.ts';
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -106,11 +109,51 @@ async function main(): Promise<void> {
     }
     case 'verify': {
       // noai verify [checkpoint.json]: with a checkpoint kept elsewhere, also checks that nothing was cut from the end.
+      // Then every relay signature on the receipts, and every anchor in anchors.jsonl against the chain as it stands.
       const cpFile = args[0];
       const cp = cpFile ? (JSON.parse(await readFile(cpFile, 'utf8')) as SignedCheckpoint) : null;
-      const verdict = verifyLedgerComplete(await readLedger(root), await readReceipts(root), cp);
+      const entries = await readLedger(root);
+      const receipts = await readReceipts<SignedReceipt>(root);
+      const verdict = verifyLedgerComplete(entries, receipts, cp);
       console.log(`${verdict.valid ? 'VALID' : 'BROKEN'}${cp ? `, ${verdict.completeness.toUpperCase()}` : ''}: ${verdict.reason}`);
-      process.exitCode = verdict.valid && (!cp || verdict.completeness === 'complete') ? 0 : 1;
+      let ok = verdict.valid && (!cp || verdict.completeness === 'complete');
+
+      const relay = verifyRelaySignatures(receipts);
+      if (relay.signed) {
+        const keys = relay.keys.length ? ` Relay key${relay.keys.length === 1 ? '' : 's'}: ${relay.keys.join(', ')}.` : '';
+        if (relay.failed.length) {
+          ok = false;
+          console.log(`RELAY BROKEN: ${String(relay.failed.length)} of ${String(relay.signed)} relay signatures fail, on receipt${relay.failed.length === 1 ? '' : 's'} ${relay.failed.map(String).join(', ')}.${keys}`);
+        } else console.log(`RELAY OK: ${String(relay.signed)} of ${String(receipts.length)} receipts were countersigned by the relay, and every signature verifies.${keys}`);
+      } else console.log(`RELAY: none of the ${String(receipts.length)} receipts carries a relay signature.`);
+
+      const file = await readAnchors(root);
+      if (file.unreadable.length) console.log(`ANCHORS: line${file.unreadable.length === 1 ? '' : 's'} ${file.unreadable.map(String).join(', ')} of anchors.jsonl cannot be read.`);
+      if (!file.anchors.length) console.log('ANCHORS: none. Run noai anchor, then scripts/anchor-publish.ts, to put the chain on record elsewhere.');
+      for (const a of verifyAnchors(entries, receipts, file)) {
+        const proofs = a.proofs.map((p) => (p.method === 'git' ? `git commit ${p.commit.slice(0, 12)} (${p.path})` : `RFC 3161 token from ${p.url} at ${p.genTime}`));
+        const label = a.state === 'reached' ? 'ANCHOR REACHED' : a.state === 'broken' ? 'ANCHOR BROKEN' : 'ANCHOR BAD';
+        console.log(`${label}: ${a.reason}${proofs.length ? ` On record: ${proofs.join('; ')}.` : ' Not published yet.'}`);
+        if (a.state !== 'reached') ok = false;
+      }
+      process.exitCode = ok ? 0 : 1;
+      return;
+    }
+    case 'anchor': {
+      // noai anchor: write the chain's current head, signed, to anchors.jsonl. Publish the line with scripts/anchor-publish.ts.
+      const v = await openVault(root, passphrase());
+      const pk = unwrapPrivateKey(v);
+      let a;
+      try {
+        a = makeAnchor(await readLedger(root), pk, v.data.device.publicKey);
+      } finally {
+        scrub(pk);
+        closeVault(v);
+      }
+      await appendAnchor(root, a);
+      console.log(anchorLine(a));
+      console.log(`Anchored entry ${String(a.seq)} (${a.entryHash.slice(0, 16)}) under key ${keyFingerprint(a.publicKey)} in ${anchorsPath(root)}.`);
+      console.log('Put it on record elsewhere: node scripts/anchor-publish.ts git <repo dir>, or node scripts/anchor-publish.ts rfc3161 <authority url>.');
       return;
     }
     case 'checkpoint': {
@@ -132,7 +175,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.error('noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify [checkpoint] | checkpoint [out] | serve');
+      console.error('noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify [checkpoint] | checkpoint [out] | anchor | serve');
       process.exitCode = 1;
   }
 }
