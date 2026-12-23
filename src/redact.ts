@@ -209,6 +209,39 @@ function ibanShrink(m: string): string | null {
   return null;
 }
 
+/**
+ * A password, PIN or key that a label points at. Found in a live rehearsal on
+ * 23 Dec 2026: "Here is our admin password Test@12345" was sent as written,
+ * because only keys with a known prefix were hidden. A password has no shape of
+ * its own, so what follows the label decides:
+ *  - after ":" or "=", or in quotes, it is hidden unless it is an ordinary word;
+ *  - after "is", "to", "as" or nothing, it is hidden when it has a digit, a
+ *    symbol or capitals inside it, so "the password is about to expire" stays;
+ *  - a plain word is still hidden when the sentence ends on it ("my password is
+ *    sunshine.").
+ * A passphrase of several words is hidden whole only inside quotes.
+ */
+const SECRET_CUE = String.raw`(?:(?<![\p{L}\p{N}_])(?:pass\s?words?|passwd|pwd|pass\s?code|pass\s?phrase|log-?in\s+code|(?:api|secret|access|private|encryption|licen[cs]e)[ _-]?key|(?:access|auth|api|bearer|refresh)[ _-]?token|client[ _-]?secret|credentials?)|كلم[ةه]\s+(?:ال)?(?:مرور|سر)(?:ي|ك|ها|ه|هم|نا)?|(?:ال)?(?:رقم|رمز)(?:ي|ك)?\s+(?:ال)?سري|رمز\s+الدخول|(?:ال)?باسوورد|(?:ال)?باسورد)(?![\p{L}\p{N}_])`;
+const SECRET_ABOUT = String.raw`(?:\s+(?:الجديد[ةه]?|الحالي[ةه]?|المؤقت[ةه]?))?(?:\s*\([^()\n]{1,40}\))?(?:\s+(?:for|of|on|in|to)\s+[^\n:=]{1,60}?|\s+(?:ل|في|على)[^\n:=]{1,60}?)?`;
+/** the whole word after the label, without the punctuation that ends the sentence */
+const SECRET_VALUE = String.raw`(?!\{\{|\[)\S*[^\s.,;:?()\[\]"'“”‘’«»،؛؟]`;
+const secretAfter = (link: string, value: string): RegExp => new RegExp(String.raw`(?<=${SECRET_CUE}${SECRET_ABOUT}${link})${value}`, 'giu');
+const SECRET_LABELLED = secretAfter(String.raw`\s*[:=]\s*["'“‘«]?`, String.raw`${SECRET_VALUE}(?:\s?\/\s?${SECRET_VALUE})?`);
+const SECRET_QUOTED = secretAfter(String.raw`\s*(?:[:=]|is|was|to|as|هي|هو)?\s*["“«]`, String.raw`[^"”»\n]{3,100}(?=["”»])`);
+const SECRET_SAID = secretAfter(String.raw`\s+(?:(?:is|was|to|as|هي|هو)\s+(?:now\s+)?)?`, SECRET_VALUE);
+const SECRET_LAST_WORD = secretAfter(String.raw`\s+(?:is|was|هي|هو)\s+(?:now\s+)?`, String.raw`${SECRET_VALUE}(?=[.!،]?\s*$|[.!]\s)`);
+/** A PIN, one time code or card security code: digits only, so "pin the note" stays. */
+const SECRET_PIN = /(?<=(?:\b(?:PIN|OTP|CVV2?|CVC2?|one[ -]time (?:password|code)|verification code|security code)(?:\s+(?:code|number|no\.?))?|رمز\s+التحقق|رمز\s+التأكيد|(?:ال)?رقم(?:ي|ك)?\s+(?:ال)?سري|(?:ال)?رمز(?:ي|ك)?\s+(?:ال)?سري)\s*(?:[:=]|is|هو|هي)?\s*)\d{3,8}(?!\d)/gi;
+const NOT_A_SECRET = new Set(
+  ('required optional expired expiring invalid valid incorrect correct wrong weak strong missing empty blank unknown lost forgotten changed reset updated safe secure ' +
+    'secret hidden private encrypted hashed stored shared sent needed necessary important mandatory not never always none null true false yes no the this that these ' +
+    'a an my your our his her their it same below above here there attached following ready working active disabled enabled locked compromised protected case-sensitive ' +
+    'مطلوبة مطلوب خاطئة صحيحة غير منتهية ضعيفة قوية سرية آمنة هنا أدناه أعلاه مهمة').split(' '),
+);
+const secretWord = (m: string): boolean => m.length >= 4 && noPlaceholder(m) && !NOT_A_SECRET.has(m.toLowerCase());
+/** a digit, a symbol or a capital inside the word: nobody writes an ordinary word like that */
+const secretShape = (m: string): boolean => secretWord(m) && (/\d/.test(m) || /[^\p{L}\p{N}'’/.-]/u.test(m) || /\p{Ll}\p{Lu}/u.test(m));
+
 const RULES: Rule[] = [
   // A private key in PEM or PGP armour, BEGIN to END, however many lines. With the END line missing, the lines of base64 and headers that follow BEGIN.
   // It runs before the certificate rule below: a certificate body cannot hold a BEGIN line, so a key inside or after one is a key.
@@ -219,6 +252,12 @@ const RULES: Rule[] = [
   { kind: 'SECRET', pattern: /\b(?:MII[A-Za-z0-9+/=]{60,}|b3BlbnNzaC1rZXktdjE[A-Za-z0-9+/=]{20,})(?:\r?\n[A-Za-z0-9+/=]{16,})*/g },
   // API keys and tokens by their prefix: GitHub classic and fine grained, Google, Slack, AWS, Stripe-style, and a JWT or JWE (a base64url JSON header, then two to four more parts, or one more and an empty signature).
   { kind: 'SECRET', pattern: /\b(?:github_pat_[A-Za-z0-9_]{30,}|AIza[\w-]{35}(?![\w-])|eyJ[\w-]{8,}\.[\w-]{8,}(?:(?:\.[\w-]+){1,3}|\.)(?![\w-])|(?:sk|pk|rk|ghp|gho|xox[bap]|AKIA)[-_A-Za-z0-9]{16,}\b)/g },
+  // A password, PIN or key by its label. Before EMAIL, PHONE and ID, which could take part of one.
+  { kind: 'SECRET', pattern: SECRET_QUOTED, accept: secretWord },
+  { kind: 'SECRET', pattern: SECRET_LABELLED, accept: secretWord },
+  { kind: 'SECRET', pattern: SECRET_SAID, accept: secretShape },
+  { kind: 'SECRET', pattern: SECRET_LAST_WORD, accept: secretWord },
+  { kind: 'SECRET', pattern: SECRET_PIN },
   { kind: 'EMAIL', pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
   { kind: 'IBAN', pattern: IBAN, accept: ibanOk, shrink: ibanShrink },
   { kind: 'CARD', pattern: /\b(?:\d[ -]?){13,19}\b/g, accept: luhn },

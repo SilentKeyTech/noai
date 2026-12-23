@@ -237,7 +237,19 @@ export class GatewayError extends Error {
   }
 }
 
-const GATEWAY_SYSTEM = 'Values like [EMAIL_1], [PHONE_1] or [PERSON_1] are placeholders for private data hidden on the company\'s own machine. Use them exactly as written, never guess what they stand for.';
+/**
+ * What the model is told about the placeholders in this conversation. It names
+ * the ones that exist and no others: the old note gave [EMAIL_1] and [PHONE_1]
+ * as examples, and in a rehearsal on 23 Dec 2026 the model signed a bank letter
+ * with them, and gave a customer's own phone as the bank's number.
+ */
+const LISTED_PLACEHOLDERS = 40;
+function placeholderNote(names: string[]): string {
+  const gap = "If the answer needs a detail nobody gave you, such as the company's own phone, email or name, leave it out or write a plain blank: ________.";
+  if (names.length === 0) return gap;
+  const listed = names.slice(0, LISTED_PLACEHOLDERS).join(', ') + (names.length > LISTED_PLACEHOLDERS ? ', and the others of the same form in the messages' : '');
+  return `Private details in this conversation were replaced by placeholders before you saw them. These are the only placeholders: ${listed}. Copy one exactly as written, never guess what it stands for, and never make up another. Each belongs to the person it was written about, not to whoever sends the answer: a customer's phone is not the company's phone, so never put it in a signature or as a number to call. ${gap}`;
+}
 const GATEWAY_ROLES = new Set(['system', 'developer', 'user', 'assistant']);
 /** Settings that carry no private text. Anything else the client sends is dropped, not forwarded. */
 const GATEWAY_PARAMS = ['temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'n', 'seed', 'presence_penalty', 'frequency_penalty'] as const;
@@ -303,7 +315,7 @@ function gatewayBody(req: Record<string, unknown>, cfg: GatewayConfig, known: Re
   const model = typeof req.model === 'string' && req.model ? req.model : cfg.model;
   const params: Record<string, unknown> = {};
   for (const k of GATEWAY_PARAMS) if (req[k] !== undefined) params[k] = req[k];
-  const body = JSON.stringify({ model, ...params, ...(stream ? { stream: true } : {}), messages: [{ role: 'system', content: GATEWAY_SYSTEM }, ...out] });
+  const body = JSON.stringify({ model, ...params, ...(stream ? { stream: true } : {}), messages: [{ role: 'system', content: placeholderNote([...red.map.keys()]) }, ...out] });
   return { body, model, counts: red.counts, map: red.map };
 }
 

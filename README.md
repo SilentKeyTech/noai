@@ -344,7 +344,7 @@ Not proven, stated plainly:
 - A receipt is a signed statement by your device. It proves what your device sent and that the record was not altered afterwards. It cannot prove what the provider does with a request once it arrives.
 - Semantic retrieval is looser than keyword retrieval. Asked "who is my doctor?", the demo sends the GP line, the dentist memory and the allergy line from the same health note. Nothing from money, family or travel goes out, but the allergy line is a near miss the tape shows plainly.
 - Through a voice assistant, the assistant's provider already hears the spoken question and receives the answer it is handed. NOAI limits and records that handover; it cannot limit what the assistant does with it. Any kind allowed in `NOAI_MCP_REVEAL` is handed over in the clear.
-- The redactor runs on the device with no model. It catches structured identifiers (emails, phone numbers, Saudi national ID and Iqama numbers, passport numbers, IBANs, card numbers, API keys, IP addresses, in Latin or Arabic digits) and names of people in English or Arabic when they are on its list of given names, follow a title or relation ("Dr.", "my brother", "السيد", "أخي"), are named that way anywhere in the vault, or are in the owner's imported contacts. An unusual name that nothing in the vault points at and no contact holds is sent as written (see [Names](#names)). Dates and free text are sent. The passages it sends are the minimum needed, and the tape shows every word of them.
+- The redactor runs on the device with no model. It catches structured identifiers (emails, phone numbers, Saudi national ID and Iqama numbers, passport numbers, IBANs, card numbers, API keys, IP addresses, in Latin or Arabic digits), passwords and PINs that a label points at ("password: ...", "كلمة المرور هي ..."), and names of people in English or Arabic when they are on its list of given names, follow a title or relation ("Dr.", "my brother", "السيد", "أخي"), are named that way anywhere in the vault, or are in the owner's imported contacts. A password that no label points at is sent as written, and so is a passphrase of several words that is not in quotes, after its first word. An unusual name that nothing in the vault points at and no contact holds is sent as written (see [Names](#names)). Dates and free text are sent. The passages it sends are the minimum needed, and the tape shows every word of them.
 
 ## Run it
 
@@ -355,7 +355,7 @@ git clone https://github.com/SilentKeyTech/noai && cd noai
 npm install                     # the four runtime dependencies, plus typescript for dev
 npm run model                   # one time: fetch the 23 MB embedding model, hash checked
 echo NEBIUS_API_KEY=your_key > .env
-npm test                        # 489 tests, no network
+npm test                        # 516 tests, no network
 npm run serve                   # http://127.0.0.1:7788
 ```
 

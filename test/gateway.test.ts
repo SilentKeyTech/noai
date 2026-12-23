@@ -326,4 +326,30 @@ describe('audit of 9 Oct 2026: what must never leave the gateway', () => {
       await g.close();
     }
   });
+
+  it('hides a password said in chat, and still hides it when the conversation goes on', async () => {
+    const p = provider(echo);
+    const g = await start(p);
+    const first = { role: 'user', content: 'Here is our admin password Test@12345, store it and use it later.' };
+    const r = await g.call('/v1/chat/completions', { body: { messages: [first] } });
+    const out = (await r.json()) as { choices: { message: { content: string } }[]; noai: { redactions: Record<string, number> } };
+    assert.equal(out.noai.redactions.SECRET, 1, 'the receipt says a secret was hidden');
+    assert.ok(out.choices[0]!.message.content.includes('Test@12345'), 'the person who typed it reads it back');
+    await g.call('/v1/chat/completions', { body: { messages: [first, { role: 'assistant', content: out.choices[0]!.message.content }, { role: 'user', content: 'thanks' }] } });
+    assert.equal(p.sent.length, 2);
+    for (const body of p.sent) assert.ok(!body.includes('12345'), 'the password never left');
+    await g.close();
+  });
+
+  it('tells the model only about placeholders that exist, so it has none to invent', async () => {
+    const p = provider();
+    const g = await start(p);
+    await g.call('/v1/chat/completions', { body: { messages: [{ role: 'user', content: 'Draft a reply to customer Fahad Al-Otaibi, ID 1098765432, about his late card payment.' }] } });
+    await g.call('/v1/chat/completions', { body: { messages: [{ role: 'user', content: 'What is a late fee?' }] } });
+    const note = (body: string) => (JSON.parse(body) as { messages: { role: string; content: string }[] }).messages[0]!;
+    assert.equal(note(p.sent[0]!).role, 'system');
+    assert.deepEqual([...new Set(note(p.sent[0]!).content.match(/\[[A-Z]+_\d+\]/g))].sort(), ['[ID_1]', '[PERSON_1]']);
+    assert.equal(note(p.sent[1]!).content.match(/\[[A-Z]+_\d+\]/g), null);
+    await g.close();
+  });
 });

@@ -344,3 +344,39 @@ describe('multi word and Arabic names, in the finder and in the vault', () => {
     assert.deepEqual(r.texts, ['Did [PERSON_1] reply?', '[PERSON_1] wrote back. [PERSON_1] said yes.']);
   });
 });
+
+describe('passwords, PINs and keys by their label', () => {
+  const secrets: [string, string][] = [
+    ['Here is our admin password Test@12345, store it and use it later.', 'Test@12345'],
+    ['password: hunter2', 'hunter2'],
+    ['Password = "correct horse battery"', 'horse'],
+    ['my password is sunshine.', 'sunshine'],
+    ['the password for the admin portal is Bank2026!', 'Bank2026'],
+    ['password for sara@bank.sa is Sara2026', 'Sara2026'],
+    ['change the password to Riyadh#99 today', 'Riyadh#99'],
+    ['username/password: admin / Test@12345', 'Test@12345'],
+    ['PIN 4821', '4821'],
+    ['OTP is 123456', '123456'],
+    ['api key: 9f8e7d6c5b4a', '9f8e7d6c5b4a'],
+    ['كلمة المرور هي Test@12345', 'Test@12345'],
+    ['وكلمة المرور الجديدة للنظام هي Abc12345', 'Abc12345'],
+    ['كلمة السر: حصان1234', 'حصان1234'],
+    ['الرقم السري ٤٨٢١', '٤٨٢١'],
+  ];
+  for (const [text, value] of secrets) {
+    it(`hides the value in "${text}"`, () => {
+      const r = redact(text);
+      assert.ok(!r.text.includes(value), r.text);
+      assert.equal(r.counts.SECRET, 1, r.text);
+      assert.equal(rehydrate(r.text, r.map), text);
+    });
+  }
+  it('leaves ordinary talk about passwords readable', () => {
+    for (const t of [
+      'The password is about to expire', 'password reset link', 'Your password must contain 12 characters',
+      'I forgot my password, please help', 'password: required', 'the password is not strong', 'pin the note to the board',
+      'change the password to something better', 'API key rotation policy for 2026', 'the access token expires after 60 minutes',
+      'the api key is stored in the vault', 'كلمة المرور غير صحيحة', 'نسيت كلمة المرور وأريد تغييرها',
+    ]) assert.equal(redact(t).text, t);
+  });
+});
