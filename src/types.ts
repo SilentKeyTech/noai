@@ -104,6 +104,8 @@ export interface DisclosureReceipt {
   client?: string;
   /** set by the company gateway when its main upstream failed and this receipt is the fallback's answer */
   fellBack?: true;
+  /** set by the company gateway: which upstream the body went to. Absent on receipts from before routing, which all went to the cloud. */
+  route?: 'cloud' | 'local';
 }
 
 export interface SignedDisclosure {
