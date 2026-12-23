@@ -26,6 +26,14 @@
  *
  * A placeholder the owner typed, say a literal [PHONE_1] in a note, is never
  * mapped to anything, and no generated placeholder takes its name.
+ *
+ * With `surrogates` set (src/surrogates.ts in Node), most kinds leave as a
+ * realistic stand-in of the same shape instead of a bracket: a name becomes
+ * another name of the same script and gender cue, an email an address at a
+ * reserved domain, an IBAN a valid one of the same country. A secret and a
+ * medical term keep their brackets. The map then holds the stand-in, and the
+ * name's words on their own, so a reply that writes the stand-in short, with
+ * an Arabic prefix attached or with an English 's is still put back whole.
  */
 import {
   ARABIC_PREFIXES,
@@ -295,7 +303,7 @@ const ANY_PLACEHOLDER = /\[[A-Z]+_\d+\]/g;
  * and minus sign a phone is sometimes typed with. One UTF-16 unit each way,
  * so offsets line up with the text the owner wrote.
  */
-function fold(s: string): string {
+export function fold(s: string): string {
   return s
     .replace(/[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/g, (c) => String((c.charCodeAt(0) & 0xf) % 10))
     .replace(/[\u2010-\u2015\u2212\uFE63\uFF0D]/g, '-')
@@ -364,8 +372,34 @@ function blank(text: string, found: { from: number; to: number }[]): string {
 export interface Redaction {
   text: string;
   counts: Record<string, number>;
-  /** placeholder -> original, stays on device */
+  /** placeholder or stand-in -> original, stays on device */
   map: Map<string, string>;
+  /** each key of `map` -> its bracket placeholder, [PERSON_1]: the placeholder itself when brackets were used, so the kind of any key can be read */
+  labels: Map<string, string>;
+}
+
+/**
+ * A realistic stand-in for one hidden value. `parts` pairs each word of the
+ * value with the word that stands for it ([Haddad, Foster]), so the value
+ * written short is rendered short. `forms` are the normalised forms that
+ * identify the stand-in (its name words, its digits), which no later stand-in
+ * may reuse.
+ */
+export interface Stand {
+  full: string;
+  parts?: [string, string][];
+  forms: string[];
+}
+
+/** Makes stand-ins. Node's keyed maker is in src/surrogates.ts; the browser build has none and keeps brackets. */
+export interface Surrogates {
+  /**
+   * A stand-in for a value of a kind, or null to keep the bracket placeholder.
+   * None of the forms in `avoid` may identify the result: they are every word
+   * and number in the texts, every person the vault knows, and every stand-in
+   * already given out.
+   */
+  standFor(kind: string, value: string, avoid: ReadonlySet<string>): Stand | null;
 }
 
 export interface RedactOptions {
@@ -378,6 +412,8 @@ export interface RedactOptions {
    * already one name, see SPELLINGS in names.ts.
    */
   same?: [string, string][];
+  /** Replace hidden values with realistic stand-ins instead of brackets. Left out, every value becomes a bracket placeholder. */
+  surrogates?: Surrogates;
 }
 
 class Placeholders {
@@ -446,20 +482,20 @@ function redactStructured(text: string): { found: Found[]; blanked: string } {
  * "The Company", "the Group" and "the Contractor" stay readable: they are the
  * defined terms a contract question is about, and they name no one.
  */
-const LEGAL_FORM = String.raw`(?:Co\.|Company|Corp\.?|Corporation|Inc\.?|Incorporated|L\.?L\.?C\.?|Ltd\.?|Limited|PLC|LLP|GmbH|FZE|FZ-LLC|FZCO|Est\.|Establishment|Holdings?|Group)`;
+export const LEGAL_FORM = String.raw`(?:Co\.|Company|Corp\.?|Corporation|Inc\.?|Incorporated|L\.?L\.?C\.?|Ltd\.?|Limited|PLC|LLP|GmbH|FZE|FZ-LLC|FZCO|Est\.|Establishment|Holdings?|Group)`;
 const COMPANY_LATIN = new RegExp(String.raw`\b[A-Z][\w'’-]*(?:\s+(?:[A-Z][\w'’-]*|&|and)){0,5}?\s+${LEGAL_FORM}(?:\s+${LEGAL_FORM})?(?![\w])`, 'g');
 const COMPANY_ARABIC_LEAD = /(?<![\p{L}])(?:شركة|مؤسسة|مجموعة)\s+/gu;
 
 /** Words that open a name without being part of it, and words too common to stand for one company. */
 const COMPANY_LEAD = new Set(['the', 'this', 'that', 'such', 'said', 'any', 'each', 'a', 'an', 'our', 'your', 'their', 'his', 'her', 'my', 'its', 'every', 'other']);
-const COMPANY_GENERIC = new Set([
+export const COMPANY_GENERIC = new Set([
   'saudi', 'arabia', 'arabian', 'national', 'international', 'gulf', 'global', 'united', 'general', 'middle', 'east', 'west', 'north', 'south',
   'al', 'first', 'new', 'royal', 'advanced', 'modern', 'trading', 'contracting', 'services', 'service', 'group', 'holding', 'holdings',
   'company', 'contractor', 'subcontractor', 'client', 'employer', 'supplier', 'buyer', 'seller', 'party', 'parties', 'owner', 'consultant',
   'riyadh', 'jeddah', 'dammam', 'kingdom', 'arab', 'emirates', 'dubai', 'technology', 'technologies', 'solutions', 'industrial', 'industries',
 ]);
 
-const COMPANY_GENERIC_ARABIC = new Set(['السعودية', 'العربية', 'الوطنية', 'الدولية', 'المتحدة', 'الخليج', 'الخليجية', 'العامة', 'المتقدمة', 'الحديثة', 'الأولى', 'الاولى', 'للتجارة', 'للمقاولات', 'للخدمات']);
+export const COMPANY_GENERIC_ARABIC = new Set(['السعودية', 'العربية', 'الوطنية', 'الدولية', 'المتحدة', 'الخليج', 'الخليجية', 'العامة', 'المتقدمة', 'الحديثة', 'الأولى', 'الاولى', 'للتجارة', 'للمقاولات', 'للخدمات']);
 
 interface Company {
   surface: string;
@@ -871,8 +907,9 @@ function union(original: string, first: Found[], second: Found[]): Found[] {
  * Redact one or more texts with a shared placeholder space, so the same value
  * gets the same placeholder in the question and in every passage.
  */
-export function redactAll(texts: string[], opts: RedactOptions = {}): { texts: string[]; counts: Record<string, number>; map: Map<string, string> } {
+export function redactAll(texts: string[], opts: RedactOptions = {}): { texts: string[]; counts: Record<string, number>; map: Map<string, string>; labels: Map<string, string> } {
   const ph = new Placeholders(texts);
+  const stands = opts.surrogates ? new StandIns(opts.surrogates, texts, opts) : null;
   const first = texts.map(stripped);
   let found = findAll(first, opts);
   // When any text has invisible characters, every text is read again with each of them as a space, and what
@@ -886,27 +923,243 @@ export function redactAll(texts: string[], opts: RedactOptions = {}): { texts: s
     let result = '';
     let last = 0;
     for (const f of found[i]!) {
-      result += text.slice(last, f.from) + ph.get(f.kind, f.key, f.value ?? text.slice(f.from, f.to));
+      const slice = text.slice(f.from, f.to);
+      const value = f.value ?? slice;
+      const placeholder = ph.get(f.kind, f.key, value);
+      result += text.slice(last, f.from) + (stands ? stands.render(placeholder, f.kind, value, slice) : placeholder);
       last = f.to;
     }
     return result + text.slice(last);
   });
-  return { texts: out, counts: ph.counts, map: ph.map };
+  const { map, labels } = stands ? stands.tables(ph.map) : { map: ph.map, labels: new Map([...ph.map.keys()].map((k) => [k, k])) };
+  return { texts: out, counts: ph.counts, map, labels };
 }
 
 export function redact(text: string, opts: RedactOptions = {}): Redaction {
   const r = redactAll([text], opts);
-  return { text: r.texts[0] ?? '', counts: r.counts, map: r.map };
+  return { text: r.texts[0] ?? '', counts: r.counts, map: r.map, labels: r.labels };
 }
 
+// ---------------------------------------------------------------- stand-ins
+
+/**
+ * The forms by which a text, or a stand-in, is recognised: every chunk between
+ * spaces in lower case, every word as the name finder compares it, and every
+ * run of four or more digits with its separators taken out. A stand-in whose
+ * forms meet a text's forms would read as something real in it.
+ */
+export function identityForms(text: string): string[] {
+  const out: string[] = [];
+  const plain = text.normalize('NFKC').replace(INVISIBLE, '');
+  for (const m of plain.matchAll(/[^\s,;:!?()[\]"«»،؛؟]+/gu)) out.push(m[0].toLowerCase());
+  for (const m of plain.matchAll(/[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*/gu)) out.push(normToken(m[0]));
+  for (const m of fold(plain).matchAll(/\d[\d\s().-]*\d/g)) {
+    const d = m[0].replace(/\D/g, '');
+    if (d.length >= 4) out.push(d);
+  }
+  return out;
+}
+
+/** The words of a name as compared: "Mohd  Haddad" and "Mohammed Haddad" are the same. */
+const normWords = (s: string): string => s.trim().split(/\s+/).map(normToken).join(' ');
+
+/** A stand-in written the way the slice was: in capitals after SAMI, in lower case after sami. */
+function withCase(stand: string, like: string): string {
+  const letters = like.replace(/[^\p{L}]/gu, '');
+  if (letters.length >= 2 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) return stand.toUpperCase();
+  if (/^\p{Ll}/u.test(like) && /^\p{Lu}/u.test(stand)) return stand[0]!.toLowerCase() + stand.slice(1);
+  return stand;
+}
+
+/** A number in the digits the slice was written in: a stand-in for ٠٥٥١٢٣٤٥٦٧ reads as Arabic-Indic digits too. */
+function inDigitsOf(stand: string, slice: string): string {
+  const first = /[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/.exec(slice);
+  if (!first) return stand;
+  const base = first[0].charCodeAt(0) & ~0xf;
+  return stand.replace(/[0-9]/g, (d) => String.fromCharCode(base + Number(d)));
+}
+
+/** The stand-in as the slice wrote the value: whole, or by the words it used. */
+function renderStand(stand: Stand, value: string, slice: string): string {
+  if (normWords(slice) === normWords(value) || !stand.parts) return inDigitsOf(withCase(stand.full, slice), slice);
+  const parts = new Map(stand.parts.map(([o, w]) => [normToken(o), w]));
+  let ok = true;
+  const out = slice.replace(WORD, (w) => {
+    const part = parts.get(normToken(w));
+    if (part === undefined) ok = false;
+    return part === undefined ? w : withCase(part, w);
+  });
+  return ok ? out : withCase(stand.full, slice);
+}
+
+/** What a finder takes with a value and a stand-in should not: the label's colon before an address, the space after a street. */
+const EDGES = /^([\s:،,;]*)([\s\S]*?)(\s*)$/u;
+
+/** The stand-ins of one redaction: one per placeholder, none the same as anything real in the texts. */
+class StandIns {
+  private readonly maker: Surrogates;
+  private readonly avoid = new Set<string>();
+  private readonly byPlaceholder = new Map<string, Stand | null>();
+
+  constructor(maker: Surrogates, texts: string[], opts: RedactOptions) {
+    this.maker = maker;
+    for (const t of texts) for (const f of identityForms(t)) this.avoid.add(f);
+    for (const p of opts.people ?? []) for (const f of identityForms(p)) this.avoid.add(f);
+    for (const pair of opts.same ?? []) for (const p of pair) for (const f of identityForms(p)) this.avoid.add(f);
+  }
+
+  render(placeholder: string, kind: string, value: string, slice: string): string {
+    const core = EDGES.exec(value)![2]!;
+    let stand = this.byPlaceholder.get(placeholder);
+    if (stand === undefined) {
+      for (const f of identityForms(core)) this.avoid.add(f);
+      this.avoid.add(core.replace(/\s+/g, '').toLowerCase());
+      stand = core ? this.maker.standFor(kind, core, this.avoid) : null;
+      if (stand) for (const f of stand.forms) this.avoid.add(f);
+      this.byPlaceholder.set(placeholder, stand);
+    }
+    if (!stand) return placeholder;
+    const [, lead = '', inner = '', trail = ''] = EDGES.exec(slice)!;
+    return lead + renderStand(stand, core, inner) + trail;
+  }
+
+  /** stand-in or placeholder -> original, and each key -> its placeholder. A name's words map to the real name's words. */
+  tables(ph: Map<string, string>): { map: Map<string, string>; labels: Map<string, string> } {
+    const map = new Map<string, string>();
+    const labels = new Map<string, string>();
+    for (const [placeholder, value] of ph) {
+      const stand = this.byPlaceholder.get(placeholder);
+      if (!stand) {
+        map.set(placeholder, value);
+        labels.set(placeholder, placeholder);
+        continue;
+      }
+      map.set(stand.full, EDGES.exec(value)![2]!);
+      labels.set(stand.full, placeholder);
+      for (const [o, w] of stand.parts ?? []) {
+        if (w === o || map.has(w)) continue;
+        map.set(w, o);
+        labels.set(w, placeholder);
+      }
+    }
+    return { map, labels };
+  }
+}
+
+// ---------------------------------------------------------------- rehydration
+
+const SEP = String.raw`[\s().-]*`;
+/** A number written with separators: a phone, a card, an IBAN. The model may space it differently. */
+const numberLike = (k: string): boolean => /^\+?[\dA-Za-z\s().-]+$/.test(fold(k)) && (fold(k).match(/\d/g) ?? []).length >= 6;
+const compact = (k: string): string => fold(k).replace(/[\s().+-]/g, '').toLowerCase();
+/** one digit of a number as the model may write it, in any of the digit scripts the redactor reads */
+const anyDigit = (c: string): string => (/\d/.test(c) ? `[${c}${String.fromCharCode(0x660 + Number(c))}${String.fromCharCode(0x6f0 + Number(c))}${String.fromCharCode(0xff10 + Number(c))}]` : escapeRe(c));
+const HAS_ARABIC = /[\u0600-\u06FF]/;
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
+
+/** How the stand-ins of one map are found in a reply. */
+interface Matcher {
+  re: RegExp;
+  /** lower case stand-in -> original */
+  exact: Map<string, string>;
+  /** a number's digits -> original */
+  numbers: Map<string, string>;
+  /** stand-ins in lower case, for the stream to hold a possible start of one */
+  keys: string[];
+  longest: number;
+}
+
+const matchers = new WeakMap<Map<string, string>, { size: number; m: Matcher | null }>();
+
+/** The matcher for a map, built once. Null when the map holds brackets only. */
+function matcherFor(map: Map<string, string>): Matcher | null {
+  const cached = matchers.get(map);
+  if (cached && cached.size === map.size) return cached.m;
+  const keys = [...map.keys()].filter((k) => !PLACEHOLDER.test(k) && k.trim()).sort((a, b) => b.length - a.length);
+  let m: Matcher | null = null;
+  if (keys.length) {
+    const exact = new Map<string, string>();
+    const numbers = new Map<string, string>();
+    const alts: string[] = [String.raw`\[[A-Z]+_\d+\]`];
+    for (const k of keys) {
+      const value = map.get(k)!;
+      exact.set(k.toLowerCase(), value);
+      if (numberLike(k)) {
+        numbers.set(compact(k), value);
+        alts.push(`(?<![\\p{L}\\p{N}+])${fold(k).startsWith('+') ? String.raw`\+?` : ''}${compact(k).split('').map(anyDigit).join(SEP)}(?![\\p{L}\\p{N}])`);
+      } else if (HAS_ARABIC.test(k)) {
+        alts.push(`(?<![\\p{L}\\p{N}])[${ARABIC_PREFIXES}]?${escapeRe(k)}(?![\\p{L}\\p{N}])`);
+      } else {
+        const suffix = /\p{L}$/u.test(k) ? String.raw`(?:['’]s|s)?` : '';
+        alts.push(`(?<![\\p{L}\\p{N}@])[${ARABIC_PREFIXES}]?${escapeRe(k)}${suffix}(?![\\p{L}\\p{N}])`);
+      }
+    }
+    m = { re: new RegExp(alts.join('|'), 'giu'), exact, numbers, keys: keys.map((k) => k.toLowerCase()), longest: keys[0]!.length };
+  }
+  matchers.set(map, { size: map.size, m });
+  return m;
+}
+
+/** What one hit stands for: the original, with the Arabic prefix or English ending the model attached, in capitals if the hit was. */
+function resolve(hit: string, map: Map<string, string>, m: Matcher): string {
+  if (PLACEHOLDER.test(hit)) return map.get(hit) ?? hit;
+  const lower = hit.toLowerCase();
+  const shout = (v: string): string => {
+    const letters = hit.replace(/[^\p{L}]/gu, '');
+    return letters.length >= 2 && letters === letters.toUpperCase() && letters !== letters.toLowerCase() ? v.toUpperCase() : v;
+  };
+  const direct = m.exact.get(lower);
+  if (direct !== undefined) return shout(direct);
+  if (ARABIC_PREFIXES.includes(hit[0]!)) {
+    const rest = m.exact.get(lower.slice(1));
+    if (rest !== undefined) return hit[0] + rest;
+    const ending = /^(.*?)(['’]s|s)$/.exec(lower.slice(1));
+    const base = ending ? m.exact.get(ending[1]!) : undefined;
+    if (base !== undefined) return hit[0] + base + hit.slice(-ending![2]!.length);
+  }
+  const possessive = /['’]s$/.exec(lower);
+  if (possessive) {
+    const base = m.exact.get(lower.slice(0, -2));
+    if (base !== undefined) return shout(base) + hit.slice(-2);
+  }
+  if (lower.endsWith('s')) {
+    const base = m.exact.get(lower.slice(0, -1));
+    if (base !== undefined) return shout(base) + hit.slice(-1);
+  }
+  const number = m.numbers.get(compact(hit));
+  return number ?? hit;
+}
+
+/** Put the real values back: every placeholder and every stand-in the map knows. */
 export function rehydrate(text: string, map: Map<string, string>): string {
-  return text.replace(/\[[A-Z]+_\d+\]/g, (ph) => map.get(ph) ?? ph);
+  const m = matcherFor(map);
+  if (!m) return text.replace(/\[[A-Z]+_\d+\]/g, (ph) => map.get(ph) ?? ph);
+  return text.replace(m.re, (hit) => resolve(hit, map, m));
+}
+
+/** Where a tail of the text could still grow into a stand-in: held back until more arrives. */
+function holdFrom(text: string, m: Matcher): number {
+  const start = Math.max(0, text.length - m.longest - 4);
+  for (let p = start; p < text.length; p++) {
+    if (p > 0 && WORD_CHAR.test(text[p - 1]!)) continue;
+    const tail = text.slice(p).toLowerCase();
+    const bare = ARABIC_PREFIXES.includes(tail[0]!) ? tail.slice(1) : null;
+    const digits = /^\+?[\dA-Za-z\s().-]+$/.test(fold(tail)) ? compact(tail) : null;
+    for (const k of m.keys) {
+      if (k.startsWith(tail) || (bare !== null && k.startsWith(bare))) return p;
+      if (digits !== null && m.numbers.size && numberLike(k) && compact(k).startsWith(digits)) return p;
+    }
+  }
+  return text.length;
 }
 
 /**
  * Rehydrate a reply that arrives in pieces. A placeholder can be cut across two
  * pieces ("[EMAI" then "L_1]"), so anything after the last "[" that could still
- * become a placeholder is held back until the next piece or the end.
+ * become a placeholder is held back until the next piece or the end. A stand-in
+ * can be cut too ("Daniel Fos" then "ter's"), so a tail that is the start of
+ * one, or a whole one that a longer one or an ending could still follow, is
+ * held the same way.
  */
 export class StreamRehydrator {
   private held = '';
@@ -918,7 +1171,9 @@ export class StreamRehydrator {
   push(piece: string): string {
     const text = this.held + piece;
     const open = text.lastIndexOf('[');
-    const cut = open >= 0 && text.length - open <= 24 && /^\[[A-Z]*(?:_\d*)?$/.test(text.slice(open)) ? open : text.length;
+    let cut = open >= 0 && text.length - open <= 24 && /^\[[A-Z]*(?:_\d*)?$/.test(text.slice(open)) ? open : text.length;
+    const m = matcherFor(this.map);
+    if (m) cut = Math.min(cut, holdFrom(text, m));
     this.held = text.slice(cut);
     return rehydrate(text.slice(0, cut), this.map);
   }
