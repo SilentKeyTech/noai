@@ -16,6 +16,7 @@
  */
 import { newId, sha256 } from './crypto.ts';
 import { append } from './ledger.ts';
+import { appendAlert, bytesSent, reserveBytes, utcDay } from './policy.ts';
 import { DEFAULT_MODEL, FAST_MODEL, prepareDisclosure, requestBody, stripThinking } from './prompt.ts';
 import { type RedactOptions, redactAll, rehydrate, StreamRehydrator } from './redact.ts';
 
@@ -167,6 +168,15 @@ export interface GatewayConfig {
    * tried, in ms. Streaming, until its first word; otherwise, its whole answer.
    */
   fallbackAfterMs?: number;
+  /**
+   * An upstream on the company's own network. A request whose hidden values
+   * include a kind in localKinds goes here instead of the cloud, as does every
+   * request of a person marked localOnly. The fallback is never tried for it:
+   * a request that must stay local fails closed when this upstream is down.
+   */
+  local?: GatewayUpstream;
+  /** kinds that send a request to the local upstream; DEFAULT_LOCAL_KINDS unless set */
+  localKinds?: string[];
 }
 
 /** One OpenAI-compatible place the gateway can forward to. */
@@ -178,12 +188,21 @@ export interface GatewayUpstream {
 }
 
 export const DEFAULT_FALLBACK_AFTER_MS = 20_000;
+/** The kinds that keep a request on the company's own network when a local upstream is set. */
+export const DEFAULT_LOCAL_KINDS: readonly string[] = ['MEDICAL', 'SECRET', 'IBAN', 'CARD', 'ID'];
+
+/** "medical, iban" -> ['MEDICAL', 'IBAN']; empty or unset -> the default list. */
+export function parseLocalKinds(raw: string | undefined): string[] {
+  const kinds = (raw ?? '').split(',').map((k) => k.trim().toUpperCase()).filter(Boolean);
+  return kinds.length ? [...new Set(kinds)] : [...DEFAULT_LOCAL_KINDS];
+}
 
 export function gatewayConfigFromEnv(root: string): GatewayConfig {
   const base = configFromEnv(root);
   const region = process.env.AWS_REGION ?? 'eu-north-1';
   const fbUrl = process.env.NOAI_GATEWAY_FALLBACK_UPSTREAM;
   const fbKey = process.env.NOAI_GATEWAY_FALLBACK_KEY;
+  const localUrl = process.env.NOAI_GATEWAY_LOCAL_UPSTREAM;
   return {
     root,
     baseUrl: process.env.NOAI_GATEWAY_UPSTREAM ?? base.baseUrl,
@@ -201,6 +220,13 @@ export function gatewayConfigFromEnv(root: string): GatewayConfig {
             ...(fbKey === 'aws-role' ? { keySource: awsRoleKeySource(region) } : {}),
           },
           fallbackAfterMs: Number(process.env.NOAI_GATEWAY_FALLBACK_AFTER_MS ?? DEFAULT_FALLBACK_AFTER_MS),
+        }
+      : {}),
+    // A local model server often needs no key, so the key may be empty.
+    ...(localUrl
+      ? {
+          local: { baseUrl: localUrl, apiKey: process.env.NOAI_GATEWAY_LOCAL_KEY ?? '', model: process.env.NOAI_GATEWAY_LOCAL_MODEL || base.model },
+          localKinds: parseLocalKinds(process.env.NOAI_GATEWAY_LOCAL_KINDS),
         }
       : {}),
   };
@@ -267,7 +293,81 @@ export interface GatewayResult {
   model: string;
   /** true when the main upstream failed and the fallback answered */
   fellBack: boolean;
+  /** which upstream the body went to */
+  route: GatewayRoute;
   ms: number;
+}
+
+export type GatewayRoute = 'cloud' | 'local';
+
+/**
+ * What the person behind a request may see and do, from their staff record.
+ * Every field is optional and an absent one means no limit, so {} is the
+ * access of someone with no record.
+ */
+export interface GatewayAccess {
+  /** false: the answer keeps its placeholders, for a person not allowed to see the real values */
+  showReal?: boolean;
+  /** with showReal false, the kinds that are still put back in the answer */
+  revealKinds?: string[];
+  /** kinds whose presence refuses the request before any byte leaves */
+  kindsBlocked?: string[];
+  /** most bytes this person may send in one UTC day, counted from the receipts */
+  dailyBytes?: number;
+  /** the UTC day the daily limit is counted for, YYYY-MM-DD; today unless a test says otherwise */
+  day?: string;
+  /** a request bigger than this still goes, and is noted in alerts.jsonl */
+  alertAbove?: number;
+  /** every request goes to the local upstream, or is refused when there is none */
+  localOnly?: boolean;
+}
+
+/** The placeholder -> value map this person may have put back: all of it, none of it, or the kinds listed. */
+function visibleMap(hidden: Map<string, string>, access: GatewayAccess): Map<string, string> {
+  if (access.showReal !== false) return hidden;
+  const allow = new Set(access.revealKinds ?? []);
+  if (!allow.size) return new Map();
+  return new Map([...hidden].filter(([ph]) => allow.has(ph.slice(1, ph.lastIndexOf('_')))));
+}
+
+/**
+ * Everything decided before a byte leaves: the redacted body, where it goes,
+ * and whether this person may send it today. Refusals throw a GatewayError
+ * and nothing is sent. `release` lets go of the bytes counted against the
+ * daily limit; call it once the receipt is written, or the call has failed.
+ */
+async function prepareGateway(cfg: GatewayConfig, req: Record<string, unknown>, client: string, known: RedactOptions, access: GatewayAccess, stream: boolean): Promise<{ body: string; model: string; counts: Record<string, number>; map: Map<string, string>; route: GatewayRoute; up: GatewayUpstream; release: () => void }> {
+  if (!cfg.apiKey && !cfg.local) throw new GatewayError('The gateway has no upstream key (NOAI_GATEWAY_KEY or NEBIUS_API_KEY). Nothing was sent.', 503);
+  const built = gatewayBody(req, cfg, known, stream);
+  const map = visibleMap(built.map, access);
+
+  const blocked = (access.kindsBlocked ?? []).filter((k) => (built.counts[k] ?? 0) > 0);
+  if (blocked.length) throw new GatewayError(`Refused: this request holds ${blocked.join(', ')} values, which your admin does not allow you to send to AI. Nothing was sent.`, 403);
+
+  const localKinds = cfg.localKinds ?? DEFAULT_LOCAL_KINDS;
+  const sensitive = localKinds.filter((k) => (built.counts[k] ?? 0) > 0);
+  let route: GatewayRoute = 'cloud';
+  if (access.localOnly) {
+    if (!cfg.local) throw new GatewayError('Refused: your admin requires your requests to stay on the local upstream, and none is configured (NOAI_GATEWAY_LOCAL_UPSTREAM). Nothing was sent.', 503);
+    route = 'local';
+  } else if (cfg.local && sensitive.length) {
+    route = 'local';
+  }
+  if (route === 'cloud' && !cfg.apiKey) throw new GatewayError('The gateway has no upstream key (NOAI_GATEWAY_KEY or NEBIUS_API_KEY). Nothing was sent.', 503);
+  const up = route === 'local' && cfg.local ? cfg.local : primaryOf(cfg, built.model);
+  const body = route === 'local' ? withModel(built.body, up.model) : built.body;
+  const payloadBytes = checkBudget(body, cfg);
+
+  let release = (): void => undefined;
+  if (access.dailyBytes !== undefined) {
+    const day = access.day ?? utcDay();
+    const used = await bytesSent(cfg.root, client, day);
+    if (used + payloadBytes > access.dailyBytes) {
+      throw new GatewayError(`Refused: this request of ${String(payloadBytes)} bytes would take you past your daily limit of ${String(access.dailyBytes)} bytes (${String(used)} sent so far today, UTC). Nothing was sent. The limit resets at midnight UTC.`, 429);
+    }
+    release = reserveBytes(cfg.root, client, payloadBytes);
+  }
+  return { body, model: up.model, counts: built.counts, map, route, up, release };
 }
 
 // The vault file and the ledger have one writer at a time.
@@ -337,7 +437,7 @@ const chatUrl = (baseUrl: string): string => `${baseUrl.replace(/\/$/, '')}/chat
 function gatewayReceipt(
   v: OpenVault,
   root: string,
-  a: { url: string; model: string; body: string; counts: Record<string, number>; client: string; fellBack: boolean },
+  a: { url: string; model: string; body: string; counts: Record<string, number>; client: string; fellBack: boolean; route: GatewayRoute; alertAbove?: number },
   text: string,
   usage: DisclosureReceipt['usage'],
   outcome?: 'timeout' | 'error',
@@ -361,12 +461,17 @@ function gatewayReceipt(
       client: a.client,
       ...(outcome ? { outcome } : {}),
       ...(a.fellBack ? { fellBack: true as const } : {}),
+      route: a.route,
     };
     const pk = unwrapPrivateKey(v);
     const signed = signDisclosure(receipt, pk);
     scrub(pk);
     const entry = await append(root, signed);
     await storeDisclosure(v, receipt.receiptId, a.body);
+    // The alert names the receipt and repeats its counts. It never carries a word of the body.
+    if (a.alertAbove !== undefined && receipt.payloadBytes > a.alertAbove) {
+      await appendAlert(root, { at: receipt.at, client: a.client, receiptId: receipt.receiptId, payloadBytes: receipt.payloadBytes, alertAbove: a.alertAbove, redactions: a.counts, model: a.model, route: a.route });
+    }
     return { signed, entry };
   });
 }
@@ -427,19 +532,17 @@ export async function forwardChat(
   transport: Transport = httpTransport,
   /** names to always hide, usually knownPeople(readNotes(v)) */
   known: RedactOptions = {},
-  /** showReal false: the answer keeps its placeholders, for a person not allowed to see the real values */
-  access: { showReal?: boolean } = {},
+  /** what this person may see and do; {} for someone with no limits */
+  access: GatewayAccess = {},
 ): Promise<GatewayResult> {
   const started = Date.now();
-  if (!cfg.apiKey) throw new GatewayError('The gateway has no upstream key (NOAI_GATEWAY_KEY or NEBIUS_API_KEY). Nothing was sent.', 503);
-  const { body, model, counts, map: hidden } = gatewayBody(req, cfg, known);
-  const map = access.showReal === false ? new Map<string, string>() : hidden;
-  checkBudget(body, cfg);
+  const { body, counts, map, route, up: first, release } = await prepareGateway(cfg, req, client, known, access, false);
+  const alert = access.alertAbove === undefined ? {} : { alertAbove: access.alertAbove };
 
   const attempt = async (up: GatewayUpstream, body: string, deadlineMs: number, fellBack: boolean, canFallBack: boolean): Promise<GatewayResult> => {
     const model = up.model;
     const url = chatUrl(up.baseUrl);
-    const receiptFor = (text: string, usage: DisclosureReceipt['usage'], outcome?: 'timeout' | 'error') => gatewayReceipt(v, cfg.root, { url, model, body, counts, client, fellBack }, text, usage, outcome);
+    const receiptFor = (text: string, usage: DisclosureReceipt['usage'], outcome?: 'timeout' | 'error') => gatewayReceipt(v, cfg.root, { url, model, body, counts, client, fellBack, route, ...alert }, text, usage, outcome);
     const key = await upstreamKey(up, model);
 
     // 3. the hash on the receipt is of these exact bytes. 4. send
@@ -486,19 +589,25 @@ export async function forwardChat(
         if (c.message && typeof val === 'string') c.message[k] = rehydrate(k === 'content' ? dropThinking(val) : val, map);
       }
     }
-    json.noai = { receiptId: signed.receipt.receiptId, seq: entry.seq, payloadHash: signed.receipt.payloadHash, redactions: counts, model, ...(fellBack ? { fellBack: true } : {}) };
-    return { response: json, disclosed: body, signed, entry, model, fellBack, ms: Date.now() - started };
+    json.noai = { receiptId: signed.receipt.receiptId, seq: entry.seq, payloadHash: signed.receipt.payloadHash, redactions: counts, model, route, ...(fellBack ? { fellBack: true } : {}) };
+    return { response: json, disclosed: body, signed, entry, model, fellBack, route, ms: Date.now() - started };
   };
 
-  return withFallback(
-    cfg,
-    (canFallBack) => attempt(primaryOf(cfg, model), body, canFallBack ? Math.min(cfg.timeoutMs || Infinity, fallbackAfter(cfg)) : cfg.timeoutMs, false, canFallBack),
-    (fb) => {
-      const fbBody = withModel(body, fb.model);
-      checkBudget(fbBody, cfg);
-      return attempt(fb, fbBody, cfg.timeoutMs, true, false);
-    },
-  );
+  try {
+    // A request routed local stays local: no fallback, whatever happens.
+    if (route === 'local') return await attempt(first, body, cfg.timeoutMs, false, false);
+    return await withFallback(
+      cfg,
+      (canFallBack) => attempt(first, body, canFallBack ? Math.min(cfg.timeoutMs || Infinity, fallbackAfter(cfg)) : cfg.timeoutMs, false, canFallBack),
+      (fb) => {
+        const fbBody = withModel(body, fb.model);
+        checkBudget(fbBody, cfg);
+        return attempt(fb, fbBody, cfg.timeoutMs, true, false);
+      },
+    );
+  } finally {
+    release();
+  }
 }
 
 /** What a streaming call needs from the network: the body as it arrives, in pieces. */
@@ -518,6 +627,8 @@ export interface GatewayStreamResult {
   model: string;
   /** true when the main upstream failed and the fallback answered */
   fellBack: boolean;
+  /** which upstream the body went to */
+  route: GatewayRoute;
   ms: number;
   finishReason: string | null;
   /** how many values of each kind were hidden, never the values */
@@ -550,18 +661,16 @@ export async function forwardChatStream(
   onPiece: (text: string, model: string) => void,
   transport: StreamTransport = httpStreamTransport,
   known: RedactOptions = {},
-  access: { showReal?: boolean } = {},
+  access: GatewayAccess = {},
 ): Promise<GatewayStreamResult> {
   const started = Date.now();
-  if (!cfg.apiKey) throw new GatewayError('The gateway has no upstream key (NOAI_GATEWAY_KEY or NEBIUS_API_KEY). Nothing was sent.', 503);
-  const { body, model, counts, map: hidden } = gatewayBody(req, cfg, known, true);
-  const map = access.showReal === false ? new Map<string, string>() : hidden;
-  checkBudget(body, cfg);
+  const { body, counts, map, route, up: first, release } = await prepareGateway(cfg, req, client, known, access, true);
+  const alert = access.alertAbove === undefined ? {} : { alertAbove: access.alertAbove };
 
   const attempt = async (up: GatewayUpstream, body: string, fellBack: boolean, canFallBack: boolean): Promise<GatewayStreamResult> => {
     const model = up.model;
     const url = chatUrl(up.baseUrl);
-    const receiptFor = (raw: string, outcome?: 'timeout' | 'error') => gatewayReceipt(v, cfg.root, { url, model, body, counts, client, fellBack }, raw, null, outcome);
+    const receiptFor = (raw: string, outcome?: 'timeout' | 'error') => gatewayReceipt(v, cfg.root, { url, model, body, counts, client, fellBack, route, ...alert }, raw, null, outcome);
     const key = await upstreamKey(up, model);
     const firstMs = canFallBack ? fallbackAfter(cfg) : 0;
 
@@ -679,18 +788,23 @@ export async function forwardChatStream(
       throw new UpstreamFailed(`${model} answered with repeated characters, not text.`, 502, true);
     }
     const { signed, entry } = await receiptFor(raw);
-    return { signed, entry, model, fellBack, ms: Date.now() - started, finishReason, redactions: counts };
+    return { signed, entry, model, fellBack, route, ms: Date.now() - started, finishReason, redactions: counts };
   };
 
-  return withFallback(
-    cfg,
-    (canFallBack) => attempt(primaryOf(cfg, model), body, false, canFallBack),
-    (fb) => {
-      const fbBody = withModel(body, fb.model);
-      checkBudget(fbBody, cfg);
-      return attempt(fb, fbBody, true, false);
-    },
-  );
+  try {
+    if (route === 'local') return await attempt(first, body, false, false);
+    return await withFallback(
+      cfg,
+      (canFallBack) => attempt(first, body, false, canFallBack),
+      (fb) => {
+        const fbBody = withModel(body, fb.model);
+        checkBudget(fbBody, cfg);
+        return attempt(fb, fbBody, true, false);
+      },
+    );
+  } finally {
+    release();
+  }
 }
 
 export async function disclose(
