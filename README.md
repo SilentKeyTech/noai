@@ -129,6 +129,10 @@ Start a message with "remember that" and NOAI keeps the fact in the sealed vault
 
 The model can also keep things. If your question tells it something new ("Sami has a new number now, ..."), it ends its reply with a `REMEMBER:` line. It only ever saw `[PHONE_1]`, so the device swaps the real number back in before sealing the memory. Every memory shows in the vault list and can be forgotten, which deletes the sealed entry rather than hiding it.
 
+## Preview and the deny list
+
+Before a question leaves, you can see exactly what would: each passage as redacted, the question as redacted, and what was hidden. The browser app shows it every time, with a Send and a Never toggle on each passage; `noai ask --preview` prints it numbered and asks `y / n / drop 2,5 / never 3` on the terminal, and refuses without a terminal to ask on. Passages you drop are taken out before the payload is built, and the receipt counts them as `dropped`, never their text. Never writes a passage to a deny list (`deny.json` next to the vault, also `noai deny <id|source>` and `noai allow`), which the retriever honours before ranking: a denied passage is never a candidate, never previewed, never sent. The browser app is also installable and, on Android, a share target: share text, a link or a .txt, .md or .pdf file into NOAI and choose whether to ask about it or keep it as a note. Details and limits in [docs/PREVIEW.md](docs/PREVIEW.md).
+
 ## Voice assistants and agents (MCP)
 
 NOAI also runs as a self-hosted MCP server, so Alexa+ or any assistant that speaks the Model Context Protocol (2025-11-25, Streamable HTTP) can ask it things. The assistant is someone else's model too, so NOAI treats every tool result as a disclosure:
@@ -355,7 +359,7 @@ git clone https://github.com/SilentKeyTech/noai && cd noai
 npm install                     # the four runtime dependencies, plus typescript for dev
 npm run model                   # one time: fetch the 23 MB embedding model, hash checked
 echo NEBIUS_API_KEY=your_key > .env
-npm test                        # 516 tests, no network
+npm test                        # 547 tests, no network
 npm run serve                   # http://127.0.0.1:7788
 ```
 
