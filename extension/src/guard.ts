@@ -44,10 +44,18 @@ export interface Choices {
   cancel(): void;
 }
 
+/** What a panel is about when it is about attached files rather than the chat box. */
+export interface About {
+  /** each file and the name of the text copy the website gets */
+  files: { name: string; copy: string }[];
+  /** files that were refused, and why, shown under the list */
+  refused: string[];
+}
+
 export interface Ui {
-  review(hidden: Hidden[], choices: Choices): void;
+  review(hidden: Hidden[], choices: Choices, about?: About): void;
   /** after the fact, when the company sends without asking */
-  notice(hidden: Hidden[]): void;
+  notice(hidden: Hidden[], about?: About): void;
   warn(message: string): void;
   close(): void;
 }

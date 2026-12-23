@@ -76,6 +76,9 @@ export interface SendFacts {
   counts: Record<string, number>;
   asWritten: boolean;
   staffLabel: string;
+  /** when what left was not text, as with a file sent as written: the hash and size of its bytes, in place of the text's */
+  payloadHash?: string;
+  payloadBytes?: number;
   at?: Date;
 }
 
@@ -88,8 +91,8 @@ export async function signSend(facts: SendFacts, signer: Signer): Promise<Signed
     at: (facts.at ?? new Date()).toISOString(),
     endpoint: facts.origin,
     model: `web:${facts.site}`,
-    payloadHash: await sha256(facts.text),
-    payloadBytes: utf8(facts.text).length,
+    payloadHash: facts.payloadHash ?? (await sha256(facts.text)),
+    payloadBytes: facts.payloadBytes ?? utf8(facts.text).length,
     sources: [],
     redactions: facts.counts,
     // The website's answer is not seen by the extension at send time.

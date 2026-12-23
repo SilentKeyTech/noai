@@ -6,15 +6,18 @@
  * while the page's own scripts, which can read the page and send it back,
  * still read the placeholder.
  */
-import { SendGuard, type Choices, type Composer, type Page, type Sent, type Ui, type Verdict } from './guard.ts';
+import { docxText } from './docx.ts';
+import { FileGuard, redactFile, type Delivery, type FileLike, type FileSent } from './files.ts';
+import { SendGuard, type About, type Choices, type Composer, type Page, type Sent, type Ui, type Verdict } from './guard.ts';
+import { pdfText, type PdfLib } from './pdf.ts';
 import { coveredSites, mergePolicy, readPolicy, type Policy } from './policy.ts';
 import { mergeTable, PLACEHOLDER_NOTE, pieces, protect, type Entry, type Hidden } from './protect.ts';
 import { siteFor, type SiteDef } from './sites.ts';
 
 declare global {
   interface Window {
-    /** set by loader.js, which catches presses before this module has loaded */
-    __noaiGuard?: { key(e: KeyboardEvent): Verdict; click(e: MouseEvent): Verdict };
+    /** set by loader.js, which catches presses and files before this module has loaded */
+    __noaiGuard?: { key(e: KeyboardEvent): Verdict; click(e: MouseEvent): Verdict; file(e: Event): Verdict };
   }
 }
 
@@ -210,6 +213,8 @@ button.alt { background: transparent; color: #1A1410; border-color: rgba(26,20,1
 button.alt:hover { background: rgba(255,255,255,.6); }
 button:focus-visible, .x:focus-visible { outline: 2px solid #9A3412; outline-offset: 2px; }
 .hint { font-size: 12px; opacity: .65; margin: 10px 0 0; }
+.refused { font-size: 12px; margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(26,20,16,.08); opacity: 1; }
+.copy { font: 12px/1.3 "Cascadia Mono", ui-monospace, Consolas, monospace; }
 `;
 
 /**
@@ -253,6 +258,8 @@ function makeUi(anchor: () => Element | null = () => null): Ui {
   const open = (build: (card: HTMLElement) => void, warn = false): void => {
     close();
     host = document.createElement(PANEL_TAG);
+    // what the panel is, for anyone checking the page by script; the words inside stay in the closed shadow root
+    host.setAttribute('data-noai', warn ? 'warn' : 'panel');
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = PANEL_CSS;
@@ -289,30 +296,61 @@ function makeUi(anchor: () => Element | null = () => null): Ui {
     return ul;
   };
   const plural = (n: number): string => (n === 1 ? '1 detail' : `${String(n)} details`);
+  const names = (about: About): string => (about.files.length > 2 ? `${String(about.files.length)} files` : about.files.map((f) => f.name).join(' and '));
+  /** "report.redacted.txt, a text copy" or "text copies of the files" */
+  const copies = (card: HTMLElement, about: About): void => {
+    const p = el('p');
+    p.append('The website gets ');
+    about.files.forEach((f, i) => {
+      if (i > 0) p.append(i === about.files.length - 1 ? ' and ' : ', ');
+      p.append(el('span', f.copy, 'copy'));
+    });
+    p.append(about.files.length === 1 ? ', a text copy with the placeholders on the right. The original file stays on this computer.' : ', text copies with the placeholders on the right. The original files stay on this computer.');
+    card.append(p);
+  };
+  const refused = (card: HTMLElement, about: About | undefined): void => {
+    for (const r of about?.refused ?? []) card.append(el('p', r, 'refused'));
+  };
   return {
-    review(hidden: Hidden[], choices: Choices) {
+    review(hidden: Hidden[], choices: Choices, about?: About) {
       open((card) => {
-        top(card, `NOAI+ hid ${plural(hidden.length)}`);
-        card.append(el('p', 'The website will get the placeholders on the right. The real values stay on this computer and come back in the answer, on your screen only.'));
+        top(card, about ? `NOAI+ hid ${plural(hidden.length)} in ${names(about)}` : `NOAI+ hid ${plural(hidden.length)}`);
+        if (about) copies(card, about);
+        else card.append(el('p', 'The website will get the placeholders on the right. The real values stay on this computer and come back in the answer, on your screen only.'));
         card.append(list(hidden));
         const row = el('div', undefined, 'row');
-        const send = el('button', 'Send protected', 'go');
+        const send = el('button', about ? 'Attach protected' : 'Send protected', 'go');
         send.addEventListener('click', () => choices.send());
         row.append(send);
         if (choices.asWritten) {
-          const undo = el('button', 'Undo, send as written', 'alt');
+          const undo = el('button', about ? 'Undo, attach as written' : 'Undo, send as written', 'alt');
           undo.addEventListener('click', () => choices.asWritten?.());
           row.append(undo);
         }
-        card.append(row, el('p', 'Or press Enter in the chat box to send protected.', 'hint'));
+        card.append(row);
+        refused(card, about);
+        if (about) {
+          // a file waits on this choice, so the choice takes the keyboard: Enter attaches protected
+          setTimeout(() => send.focus(), 0);
+        } else {
+          card.append(el('p', 'Or press Enter in the chat box to send protected.', 'hint'));
+        }
       });
     },
-    notice(hidden: Hidden[]) {
+    notice(hidden: Hidden[], about?: About) {
       open((card) => {
-        top(card, `NOAI+ hid ${plural(hidden.length)}`);
-        card.append(list(hidden));
+        if (about && hidden.length === 0) {
+          top(card, `NOAI+ attached a text copy of ${names(about)}`);
+          copies(card, about);
+          card.append(el('p', 'Nothing in it needed hiding.', 'hint'));
+        } else {
+          top(card, about ? `NOAI+ hid ${plural(hidden.length)} in ${names(about)}` : `NOAI+ hid ${plural(hidden.length)}`);
+          if (about) copies(card, about);
+          card.append(list(hidden));
+        }
+        refused(card, about);
       });
-      timer = setTimeout(close, 6000);
+      timer = setTimeout(close, about ? 10000 : 6000);
     },
     warn(message: string) {
       open((card) => {
@@ -418,6 +456,109 @@ function makeRestorer(site: SiteDef, table: () => ReadonlyMap<string, string>, s
   return { rescan: later };
 }
 
+// ---------- attached files ----------
+
+interface Wrapped extends FileLike {
+  file: File;
+}
+
+const wrap = (file: File): Wrapped => ({
+  file,
+  name: file.name,
+  size: file.size,
+  type: file.type,
+  bytes: async () => new Uint8Array(await file.arrayBuffer()),
+});
+
+const toFile = (d: Delivery): File => (d.original ? (d.original as Wrapped).file : new File([d.text], d.name, { type: 'text/plain' }));
+
+/**
+ * pdf.js, from the extension's own files, the first time a PDF is attached.
+ * The worker module is imported first: it registers itself for use on this
+ * thread, so pdf.js never tries to start a Worker, which from a content
+ * script would belong to the website's origin and fail.
+ */
+let pdfLib: Promise<PdfLib> | null = null;
+function loadPdf(): Promise<PdfLib> {
+  pdfLib ??= (async () => {
+    const base = chrome.runtime.getURL('vendor/pdfjs/');
+    await import(`${base}pdf.worker.min.mjs`);
+    const lib = (await import(`${base}pdf.min.mjs`)) as PdfLib & { GlobalWorkerOptions: { workerSrc: string } };
+    lib.GlobalWorkerOptions.workerSrc = `${base}pdf.worker.min.mjs`;
+    return lib;
+  })();
+  return pdfLib;
+}
+
+const readers = {
+  pdf: async (bytes: Uint8Array): Promise<string> => pdfText(bytes, await loadPdf()),
+  docx: docxText,
+};
+
+/** events this script dispatched itself, which carry the redacted copies and must go through */
+const ours = new WeakSet<Event>();
+
+/** a file arriving: picked in a file input, dropped on the page, or pasted */
+function filesIn(e: Event): File[] {
+  if (e.type === 'change' || e.type === 'input') {
+    const t = origin(e);
+    return t instanceof HTMLInputElement && t.type === 'file' && t.files ? [...t.files] : [];
+  }
+  const dt = e.type === 'drop' ? (e as DragEvent).dataTransfer : e.type === 'paste' ? (e as ClipboardEvent).clipboardData : null;
+  return dt ? [...dt.files] : [];
+}
+
+/**
+ * The file hook. A file input's change, a drop and a paste are stopped before
+ * the page sees them; once the guard has decided, the same event is sent
+ * again with the redacted copies in place of the originals.
+ */
+function makeFileHook(guard: FileGuard, fallback: () => Element | null): (e: Event) => Verdict {
+  const dispatch = (target: EventTarget | null, make: () => Event): void => {
+    const to = target instanceof Node && target.isConnected ? target : (fallback() ?? document.body);
+    const ev = make();
+    ours.add(ev);
+    to.dispatchEvent(ev);
+  };
+  const deliver = async (files: File[], hand: (dt: DataTransfer) => void): Promise<void> => {
+    const out = await guard.handle(files.map(wrap));
+    if (out.length === 0) return;
+    const dt = new DataTransfer();
+    for (const d of out) dt.items.add(toFile(d));
+    hand(dt);
+  };
+  return (e) => {
+    if (ours.has(e)) return 'pass';
+    const files = filesIn(e);
+    if (files.length === 0) return 'pass';
+    // the input event of a file input is followed by change with the same files; one of them is enough
+    if (e.type === 'input') return 'stop';
+    if (e.type === 'change') {
+      const input = origin(e) as HTMLInputElement;
+      // the originals leave the input at once, so nothing on the page can read them from it later
+      input.value = '';
+      void deliver(files, (dt) => {
+        input.files = dt.files;
+        for (const type of ['input', 'change']) dispatch(input, () => new Event(type, { bubbles: true, composed: true }));
+      });
+      return 'stop';
+    }
+    const target = origin(e);
+    if (e.type === 'drop') {
+      const { clientX, clientY } = e as DragEvent;
+      void deliver(files, (dt) => dispatch(target, () => new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, composed: true, clientX, clientY })));
+      return 'stop';
+    }
+    if (e.type === 'paste') {
+      void deliver(files, (dt) => dispatch(target, () => new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true, composed: true })));
+      return 'stop';
+    }
+    return 'pass';
+  };
+}
+
+const hex = (b: ArrayBuffer): string => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
 // ---------- start ----------
 
 const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> =>
@@ -445,7 +586,7 @@ async function start(): Promise<void> {
   const site = siteFor(location.hostname, location.pathname, policy.sites);
   if (!site) {
     // Not covered by the company's policy: step aside entirely.
-    window.__noaiGuard = { key: () => 'pass', click: () => 'pass' };
+    window.__noaiGuard = { key: () => 'pass', click: () => 'pass', file: () => 'pass' };
     return;
   }
 
@@ -460,26 +601,45 @@ async function start(): Promise<void> {
     restorer?.rescan();
   });
 
+  const ui = makeUi(() => frameOf(first(site.composer)));
+  const hide = (text: string, note: boolean) => {
+    const p = protect(text, table, { ...policy, ...(note && policy.placeholderNote ? { note: PLACEHOLDER_NOTE } : {}) });
+    if (p.touched.length) {
+      table = mergeTable(table, p.touched, policy.keepDays);
+      lookup = new Map(table.map((e) => [e.ph, e.value]));
+      void chrome.storage.local.set({ table });
+    }
+    return p;
+  };
+  const facts = (text: string, counts: Record<string, number>, asWritten: boolean) => ({ origin: location.origin, site: site.id, text, counts, asWritten, staffLabel: policy.staffLabel });
   const guard = new SendGuard(
     makePage(site),
-    makeUi(() => frameOf(first(site.composer))),
-    (text) => {
-      const p = protect(text, table, { ...policy, ...(policy.placeholderNote ? { note: PLACEHOLDER_NOTE } : {}) });
-      if (p.touched.length) {
-        table = mergeTable(table, p.touched, policy.keepDays);
-        lookup = new Map(table.map((e) => [e.ph, e.value]));
-        void chrome.storage.local.set({ table });
-      }
-      return p;
-    },
+    ui,
+    (text) => hide(text, true),
     (sent: Sent) => {
-      void ask({ type: 'receipt', facts: { origin: location.origin, site: site.id, text: sent.text, counts: sent.counts, asWritten: sent.asWritten, staffLabel: policy.staffLabel } });
+      void ask({ type: 'receipt', facts: facts(sent.text, sent.counts, sent.asWritten) });
     },
     { ...policy, sendKey: site.sendKey ?? 'enter' },
+  );
+  const files = new FileGuard(
+    ui,
+    (file) => redactFile(file, hide, readers),
+    (sent: FileSent) => {
+      void (async () => {
+        if (!sent.original) return ask({ type: 'receipt', facts: facts(sent.text, sent.counts, false) });
+        // the original went out as written: the receipt hashes its bytes
+        const bytes = await sent.original.bytes();
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        return ask({ type: 'receipt', facts: { ...facts('', sent.counts, true), payloadHash: hex(await crypto.subtle.digest('SHA-256', copy)), payloadBytes: bytes.byteLength } });
+      })();
+    },
+    policy,
   );
   window.__noaiGuard = {
     key: (e) => guard.onKey({ key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.isComposing, target: origin(e) }),
     click: (e) => guard.onClick(origin(e)),
+    file: makeFileHook(files, () => first(site.composer)),
   };
   // the toolbar icon says ON on every tab the extension is protecting, so a page it does not cover is visible
   void ask({ type: 'active' });
@@ -500,5 +660,6 @@ void start().catch((e: unknown) => {
   window.__noaiGuard = {
     key: (e) => (e.key === 'Enter' && !e.shiftKey && !e.isComposing ? stop() : 'pass'),
     click: (e) => (sendLike(origin(e)) ? stop() : 'pass'),
+    file: (e) => (filesIn(e).length > 0 ? stop() : 'pass'),
   };
 });

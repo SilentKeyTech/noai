@@ -15,21 +15,32 @@
   [data-message-author-role="user"] { margin-left: auto; max-width: 75%; width: fit-content; background: #f4f4f4; border-radius: 18px; padding: 10px 16px; white-space: pre-wrap; }
   [data-message-author-role="assistant"] { white-space: pre-wrap; }
   form { padding: 12px max(16px, calc(50% - 360px)) 24px; }
-  .composer { display: flex; align-items: flex-end; gap: 8px; border: 1px solid #e5e5e5; border-radius: 26px; padding: 10px 10px 10px 18px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  .composer { display: flex; align-items: flex-end; gap: 8px; border: 1px solid #e5e5e5; border-radius: 26px; padding: 10px 10px 10px 12px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  .composer.over { border-color: #0d0d0d; background: #fafafa; }
   #prompt-textarea { flex: 1; min-height: 24px; max-height: 200px; overflow: auto; outline: none; white-space: pre-wrap; }
-  #prompt-textarea:empty::before { content: "Ask anything"; color: #8f8f8f; }
-  button[data-testid="send-button"] { width: 36px; height: 36px; border-radius: 50%; border: 0; background: #0d0d0d; color: #fff; font-size: 18px; cursor: pointer; }
+  #prompt-textarea:empty::before { content: "Ask anything, or drop a file here"; color: #8f8f8f; }
+  button[data-testid="send-button"], button[data-testid="attach-button"] { width: 36px; height: 36px; border-radius: 50%; border: 0; font-size: 18px; cursor: pointer; }
+  button[data-testid="send-button"] { background: #0d0d0d; color: #fff; }
+  button[data-testid="attach-button"] { background: #f4f4f4; color: #0d0d0d; }
+  .attachments { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 8px; }
+  .attachments:empty { display: none; }
+  .chip { font-size: 12px; background: #f4f4f4; border: 1px solid #e5e5e5; border-radius: 999px; padding: 2px 10px; }
   aside { border-left: 1px solid #e5e5e5; background: #fafafa; padding: 16px; overflow: auto; font-size: 13px; }
   aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #666; margin: 0 0 8px; }
   aside pre { white-space: pre-wrap; background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 8px; margin: 0 0 10px; font: 12px/1.5 Consolas, ui-monospace, monospace; }
+  aside pre.file { border-color: #c9c9c9; }
+  aside pre.file::before { content: attr(data-name) " (" attr(data-type) ", " attr(data-size) " bytes)"; display: block; color: #666; margin-bottom: 4px; }
 </style>
 </head>
 <body>
 <main>
-  <div class="banner">Local test page. It copies ChatGPT's chat box markup (#prompt-textarea, send-button) so NOAI+ can be tried without an account. Nothing leaves this computer.</div>
+  <div class="banner">Local test page. It copies ChatGPT's chat box markup (#prompt-textarea, send-button) and takes files by the attach button, by drop on the box and by paste, so NOAI+ can be tried without an account. Nothing leaves this computer.</div>
   <div class="log" id="log"></div>
   <form id="form">
-    <div class="composer">
+    <div class="attachments" id="attachments"></div>
+    <div class="composer" id="composer">
+      <input type="file" id="file-input" multiple hidden>
+      <button type="button" data-testid="attach-button" aria-label="Attach files" title="Attach files">+</button>
       <div id="prompt-textarea" contenteditable="true" role="textbox" aria-label="Chat with the test assistant"></div>
       <button type="button" data-testid="send-button" aria-label="Send prompt">↑</button>
     </div>
@@ -43,6 +54,9 @@
   const box = document.getElementById('prompt-textarea');
   const log = document.getElementById('log');
   const received = document.getElementById('received');
+  const attachments = document.getElementById('attachments');
+  const composer = document.getElementById('composer');
+  const fileInput = document.getElementById('file-input');
   const add = (role, text) => {
     const a = document.createElement('article');
     a.setAttribute('data-message-author-role', role);
@@ -80,6 +94,43 @@
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       send();
+    }
+  });
+
+  // Files, the way a chat site takes them: a hidden file input behind the attach button, drop on the composer, paste.
+  // Whatever arrives here is what the website would have uploaded; it is shown on the right, byte for byte as text.
+  const take = async (files, how) => {
+    for (const file of files) {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = file.name;
+      attachments.append(chip);
+      const pre = document.createElement('pre');
+      pre.className = 'file';
+      pre.dataset.name = file.name;
+      pre.dataset.type = file.type || 'unknown';
+      pre.dataset.size = String(file.size);
+      pre.dataset.how = how;
+      pre.textContent = await file.text();
+      received.prepend(pre);
+    }
+  };
+  document.querySelector('[data-testid="attach-button"]').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => take([...fileInput.files], 'input'));
+  composer.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    composer.classList.add('over');
+  });
+  composer.addEventListener('dragleave', () => composer.classList.remove('over'));
+  composer.addEventListener('drop', (e) => {
+    e.preventDefault();
+    composer.classList.remove('over');
+    if (e.dataTransfer && e.dataTransfer.files.length) take([...e.dataTransfer.files], 'drop');
+  });
+  box.addEventListener('paste', (e) => {
+    if (e.clipboardData && e.clipboardData.files.length) {
+      e.preventDefault();
+      take([...e.clipboardData.files], 'paste');
     }
   });
 </script>
