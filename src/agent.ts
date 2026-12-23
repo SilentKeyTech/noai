@@ -86,7 +86,7 @@ export async function ask(
   const hits: Scored[] = limit === 0 ? [] : emb
     ? await new HybridRetriever(notes, emb, skip).search(question, limit * 2)
     : new Bm25Retriever(notes, skip).search(question, limit * 2);
-  // Minimal disclosure is the product, not a setting.
+  // Minimal disclosure is the product, not a setting. `used` is counted from the receipt: the preview may drop some of these.
   const chosen = minimalSet(hits, limit).map((h) => h.chunk);
   // Every person the vault names is hidden, not only those the chosen passages point at, and the denied notes still count.
   const result = await disclose(v, cfg, skill ? skillQuestion(skill, question) : question, chosen, transport, knownPeople(notes), opts);
@@ -97,7 +97,7 @@ export async function ask(
   for (const r of split.reminders) reminders.push(await addNote(v, r.due, r.what, 'reminder'));
   const remembered: Note[] = [];
   for (const f of facts) remembered.push((await remember(v, f)).note);
-  return { ...result, answer, candidates: hits.length, used: chosen.length, retriever: emb ? 'hybrid' : 'bm25', remembered, reminders, skill: skill?.id ?? null, denied: kept };
+  return { ...result, answer, candidates: hits.length, used: result.signed.receipt.sources.length, retriever: emb ? 'hybrid' : 'bm25', remembered, reminders, skill: skill?.id ?? null, denied: kept };
 }
 
 /** One turn from the UI or CLI: a memory to keep, or a question to answer. */

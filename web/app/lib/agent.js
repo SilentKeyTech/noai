@@ -43,7 +43,7 @@ export async function ask(v, cfg, question, { embedder = null, transport = httpT
   for (const f of facts) remembered.push((await remember(v, f)).note);
   const reminders = [];
   for (const r of split.reminders) reminders.push(await addNote(v, r.due, r.what, 'reminder'));
-  return { ...result, answer, used: chosen.length, retriever: embedder ? 'hybrid' : 'bm25', remembered, reminders, skill: skill?.id ?? null, denied: kept };
+  return { ...result, answer, used: result.signed.receipt.sources.length, retriever: embedder ? 'hybrid' : 'bm25', remembered, reminders, skill: skill?.id ?? null, denied: kept };
 }
 
 /** A check-in is sealed with its time. Like a memory, it never calls the model. */
