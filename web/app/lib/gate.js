@@ -12,12 +12,16 @@
  *
  * If the main model times out or fails, the same redacted passages go once to
  * the fallback model. Every attempt that sent bytes gets its own receipt.
+ *
+ * A relay that holds a signing key countersigns each answer (relay/core.mjs,
+ * signResponse). The signature is checked here before the answer is trusted
+ * and recorded on the receipt, as src/gate.ts does on the desktop.
  */
 import { prepareDisclosure, requestBody, stripThinking } from './core/prompt.js';
 import { rehydrate } from './core/redact.js';
 import { append, signDisclosure } from './ledger.js';
 import { storeDisclosure, unwrapSecretKey } from './vault.js';
-import { newId, scrub, sha256, utf8 } from './wcrypto.js';
+import { newId, scrub, sha256, unb64, utf8, verifyBytes } from './wcrypto.js';
 
 export const UPSTREAM_HOST = 'api.tokenfactory.nebius.com';
 
@@ -32,6 +36,22 @@ class Unanswered extends Error {
 
 export const httpTransport = (url, init) => fetch(url, init);
 
+/**
+ * The relay's countersignature from an answer's headers: null when it sent
+ * none, the attestation when it verifies over these request and response
+ * bytes, and false when it sent one that does not. Same bytes as
+ * src/relay-signature.ts: the two hashes and the time, one per line.
+ */
+export function relayAttestation(headers, body, text) {
+  const get = (name) => headers?.get?.(name) ?? null;
+  const key = get('x-noai-relay-key');
+  const signature = get('x-noai-relay-signature');
+  const at = get('x-noai-relay-at');
+  if (key === null && signature === null && at === null) return null;
+  if (!key || !signature || !at || Number.isNaN(Date.parse(at))) return false;
+  return verifyBytes(unb64(key), utf8(`${sha256(body)}\n${sha256(text)}\n${at}`), unb64(signature)) ? { key, signature, at } : false;
+}
+
 export async function disclose(v, cfg, question, chunks, transport = httpTransport, known = {}) {
   const started = Date.now();
 
@@ -39,7 +59,7 @@ export async function disclose(v, cfg, question, chunks, transport = httpTranspo
   const red = prepareDisclosure(question, chunks, known);
 
   // 5. receipt, signed and chained, for every attempt that sent bytes
-  const receiptFor = async (model, body, text, usage, outcome) => {
+  const receiptFor = async (model, body, text, usage, outcome, relay = null) => {
     const receipt = {
       version: 1,
       kind: 'noai.disclosure',
@@ -56,6 +76,7 @@ export async function disclose(v, cfg, question, chunks, transport = httpTranspo
       usage,
       signer: v.data.device.publicKey,
       ...(outcome ? { outcome } : {}),
+      ...(relay ? { relay } : {}),
     };
     const sk = await unwrapSecretKey(v);
     const signed = signDisclosure(receipt, sk);
@@ -87,18 +108,25 @@ export async function disclose(v, cfg, question, chunks, transport = httpTranspo
     } finally {
       if (timer) clearTimeout(timer);
     }
+    // The relay's countersignature, if it sent one, is checked before anything else is believed about
+    // the answer. One that fails makes this an unanswered disclosure: receipted, and refused.
+    const relay = relayAttestation(res.headers, body, text);
+    if (relay === false) {
+      const { entry } = await receiptFor(model, body, text, null, 'error');
+      throw new GateRefused(`The relay's signature on this answer does not verify, so the answer was refused. The disclosure was still receipted as entry ${entry.seq}.`);
+    }
     if (!res.ok) {
       // The relay refused before forwarding (4xx other than 404 and 429): nothing reached the model, but
       // the bytes did leave this page, so they are receipted all the same. A 404 is the provider saying
       // this model is gone, which the next model may not share, so it falls back like a 429 or 5xx.
-      await receiptFor(model, body, text, null, 'error');
+      await receiptFor(model, body, text, null, 'error', relay);
       const msg = `The relay returned ${res.status}: ${text.slice(0, 300)}`;
       if (res.status === 404 || res.status === 429 || res.status >= 500) throw new Unanswered(msg, 'error');
       throw new Error(msg);
     }
     const json = JSON.parse(text);
     const usage = json.usage ? { promptTokens: json.usage.prompt_tokens ?? 0, completionTokens: json.usage.completion_tokens ?? 0 } : null;
-    const { signed, entry } = await receiptFor(model, body, text, usage);
+    const { signed, entry } = await receiptFor(model, body, text, usage, undefined, relay);
     const choice = json.choices?.[0];
     const rawAnswer = stripThinking(choice?.message?.content ?? '');
     if (!rawAnswer || choice?.finish_reason === 'length') {

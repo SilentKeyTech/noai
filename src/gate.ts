@@ -30,6 +30,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { allSecretValues, blankCutTail, findSecret, MIN_SECRET_BYTES, PLACEHOLDER, redactSecrets, reloadSecrets, revealSecret } from './secrets.ts';
+import { type HeaderBag, type RelayAttestation, relayAttestationFrom, verifyRelayAttestation } from './relay-signature.ts';
 
 export interface GateConfig {
   root: string;
@@ -78,7 +79,13 @@ export function configFromEnv(root: string): GateConfig {
 }
 
 export interface Transport {
-  (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }): Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+  (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }): Promise<{
+    ok: boolean;
+    status: number;
+    text(): Promise<string>;
+    /** response headers, when the transport has them: the relay's countersignature is read from here */
+    headers?: HeaderBag;
+  }>;
 }
 
 /**
@@ -726,7 +733,7 @@ export async function disclose(
 
   // 5. receipt, signed and chained. Every attempt that sent bytes gets one,
   // answered or not: an unanswered disclosure is still a disclosure.
-  const receiptFor = async (target: Target, body: string, text: string, usage: DisclosureReceipt['usage'], outcome?: 'timeout' | 'error') => {
+  const receiptFor = async (target: Target, body: string, text: string, usage: DisclosureReceipt['usage'], outcome?: 'timeout' | 'error', relay: RelayAttestation | null = null) => {
     const receipt: DisclosureReceipt = {
       version: 1,
       kind: 'noai.disclosure',
@@ -743,6 +750,7 @@ export async function disclose(
       usage,
       signer: v.data.device.publicKey,
       ...(outcome ? { outcome } : {}),
+      ...(relay ? { relay } : {}),
     };
     const pk = unwrapPrivateKey(v);
     const signed = signDisclosure(receipt, pk);
@@ -780,8 +788,16 @@ export async function disclose(
     } finally {
       if (timer) clearTimeout(timer);
     }
+    // A relay that signs countersigns what it forwarded and what came back. Its word is checked here,
+    // before the answer is trusted, and goes on the receipt so anyone holding the receipt can check it again.
+    // An answer whose countersignature fails is not an answer: it is receipted as unanswered and refused.
+    const relay = relayAttestationFrom(res.headers);
+    if (relay && !verifyRelayAttestation(relay, sha256(body), sha256(text))) {
+      const { entry } = await receiptFor(target, body, text, null, 'error');
+      throw new GateRefused(`The relay's signature on this answer does not verify, so the answer was refused. The disclosure was still receipted as entry ${String(entry.seq)}.`);
+    }
     if (!res.ok) {
-      await receiptFor(target, body, text, null, 'error');
+      await receiptFor(target, body, text, null, 'error', relay);
       const msg = `${new URL(target.url).host} returned ${String(res.status)}: ${text.slice(0, 300)}`;
       // A request the provider refused as malformed will fail on any model, so only retry what may be transient,
       // and a 404: a model the provider has retired fails on that model alone, and the next one may still answer.
@@ -793,7 +809,7 @@ export async function disclose(
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     const usage = json.usage ? { promptTokens: json.usage.prompt_tokens ?? 0, completionTokens: json.usage.completion_tokens ?? 0 } : null;
-    const { signed, entry } = await receiptFor(target, body, text, usage);
+    const { signed, entry } = await receiptFor(target, body, text, usage, undefined, relay);
     const choice = json.choices?.[0];
     const rawAnswer = stripThinking(choice?.message?.content ?? '');
     // A truncated reply from a reasoning model is often raw thinking with no </think>.

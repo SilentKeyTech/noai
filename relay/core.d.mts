@@ -16,3 +16,14 @@ export declare function voiceToken(
   fetchImpl?: (url: string, init: { method: string; headers: Record<string, string> }) => Promise<Response>,
 ): Promise<Response>;
 export declare function _resetLimits(): void;
+export declare const RELAY_SIGNATURE_HEADER: string;
+export declare const RELAY_KEY_HEADER: string;
+export declare const RELAY_AT_HEADER: string;
+export declare function relayMessage(requestHash: string, responseHash: string, at: string): Uint8Array;
+export interface RelaySigner {
+  key: CryptoKey;
+  /** the public key as SubjectPublicKeyInfo DER, base64url */
+  publicKey: string;
+}
+export declare function signingKey(env: Record<string, string | undefined>): Promise<RelaySigner | null>;
+export declare function signResponse(signer: RelaySigner | null, requestBytes: Uint8Array, responseBytes: Uint8Array, at?: string): Promise<Record<string, string>>;

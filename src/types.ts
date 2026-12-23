@@ -104,6 +104,8 @@ export interface DisclosureReceipt {
   client?: string;
   /** set by the company gateway when its main upstream failed and this receipt is the fallback's answer */
   fellBack?: true;
+  /** the relay's countersignature on this answer, when it came through a relay that signs: its public key (SPKI DER, base64url), its Ed25519 signature over payloadHash, responseHash and `at` (see src/relay-signature.ts), and the time it signed */
+  relay?: { key: string; signature: string; at: string };
 }
 
 export interface SignedDisclosure {
