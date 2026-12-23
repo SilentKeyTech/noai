@@ -53,6 +53,7 @@ A browser cannot hold an API key, so a relay adds it. The relay (`relay/core.mjs
 - it forwards the exact bytes it received, so the hash on your receipt is the hash of what reached Nebius
 - it accepts only a NOAI disclosure: NOAI's own system prompt, an allowlisted Nemotron model, a bounded size. Anything else is refused, so the key cannot be borrowed as a general model proxy
 - it logs nothing, and a test fails the build if a logging call appears in it
+- when `NOAI_RELAY_SIGNING_KEY` is set, it countersigns every answer it forwards, the device refuses an answer whose signature fails, and a good signature goes on the receipt where `noai verify` checks it again (see [Checking the chain](#checking-the-chain))
 
 Receipts downloaded from the browser verify offline with `noai verify`, with no browser involved.
 
@@ -346,6 +347,10 @@ Not proven, stated plainly:
 - Through a voice assistant, the assistant's provider already hears the spoken question and receives the answer it is handed. NOAI limits and records that handover; it cannot limit what the assistant does with it. Any kind allowed in `NOAI_MCP_REVEAL` is handed over in the clear.
 - The redactor runs on the device with no model. It catches structured identifiers (emails, phone numbers, Saudi national ID and Iqama numbers, passport numbers, IBANs, card numbers, API keys, IP addresses, in Latin or Arabic digits), passwords and PINs that a label points at ("password: ...", "كلمة المرور هي ..."), and names of people in English or Arabic when they are on its list of given names, follow a title or relation ("Dr.", "my brother", "السيد", "أخي"), are named that way anywhere in the vault, or are in the owner's imported contacts. A password that no label points at is sent as written, and so is a passphrase of several words that is not in quotes, after its first word. An unusual name that nothing in the vault points at and no contact holds is sent as written (see [Names](#names)). Dates and free text are sent. The passages it sends are the minimum needed, and the tape shows every word of them.
 
+## Checking the chain
+
+Four signatures, four files, no network. Your device signs each receipt and chains them. The relay countersigns each answer it forwards. `noai anchor` writes the chain's head as one signed line, and `scripts/anchor-publish.ts` puts that line on record outside the device, as a git commit or an RFC 3161 time stamp. `noai verify` checks all of it: the chain, every relay signature, and whether the chain still reaches each anchor. `npm run verify-deploy` builds the site reproducibly and compares its files with what is published. What each step proves, how an outsider checks a receipt and an anchor with only public keys, and what is not proven, is in [docs/TRUST.md](docs/TRUST.md).
+
 ## Run it
 
 Requires Node 22.18 or later. Four runtime dependencies, none with native code: onnxruntime-web runs the embedding model as WebAssembly, pdfjs-dist reads PDFs, and @noble/hashes and @noble/curves do the browser build's cryptography. Without the model NOAI falls back to BM25 alone and says so.
@@ -367,6 +372,7 @@ npm run noai -- init
 npm run noai -- seed
 npm run noai -- ask "When is my brother's birthday and what is his number?"
 npm run noai -- verify
+npm run noai -- anchor          # then: node scripts/anchor-publish.ts git <repo dir>
 ```
 
 Configuration, all optional: `NOAI_MODEL` (default `nvidia/Nemotron-3.5-Super-VL`), `NOAI_MAX_PAYLOAD` bytes (default 8000), `NOAI_MAX_TOKENS` (default 4096), `NOAI_HOME` (default `./.noai`), `NOAI_PORT` (default 7788).
