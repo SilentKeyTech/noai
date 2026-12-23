@@ -251,9 +251,9 @@ Tests: `test/gateway.test.ts` (names, phones and IDs never reach the provider; t
 
 ### Browser extension
 
-The gateway protects apps that can be pointed at it. The ChatGPT, Copilot and Gemini websites cannot, so staff who type into them get no protection from the gateway. The NOAI+ browser extension (Chrome and Edge, Manifest V3, in `extension/`) covers that case: staff keep using the real websites, and the extension hides private details before they send.
+The gateway protects apps that can be pointed at it. The ChatGPT, Copilot, Gemini and Claude websites cannot, so staff who type into them get no protection from the gateway. The NOAI+ browser extension (Chrome and Edge, Manifest V3, in `extension/`) covers that case: staff keep using the real websites, and the extension hides private details before they send. It also covers files they attach: a PDF, Word, text, CSV or JSON file is read in the tab and the website gets a `.redacted.txt` copy instead of the original ([docs/extension/files.md](docs/extension/files.md)).
 
-When someone presses Enter or the send button on chatgpt.com, copilot.microsoft.com or gemini.google.com:
+When someone presses Enter or the send button on chatgpt.com, copilot.microsoft.com, gemini.google.com, claude.ai or Teams on the web (Gmail and Outlook compose can be turned on in the popup):
 
 1. The extension runs NOAI's own redaction (`src/redact.ts`, the same code the gateway uses) on the text, on the computer.
 2. If it finds anything, it stops that press, puts the text with placeholders such as `[PERSON_1]` and `[PHONE_1]` in the chat box, and shows a small panel listing what was hidden, with **Send protected** and **Undo, send as written**.
@@ -272,7 +272,8 @@ Each send gets a signed receipt in the gateway's own format (a hash of the text 
 
 **Limits, plainly:**
 
-- It covers text typed into the chat box only. File uploads, pasted images, voice input and the sites' desktop and phone apps are not covered yet.
+- It covers text typed into the chat box and attached PDF, Word (.docx), text, Markdown, CSV and JSON files up to 10 MB. Other kinds of file, scanned PDFs, pasted images, voice input and the sites' desktop and phone apps are not covered: other files are refused, not hidden.
+- The claude.ai, Teams, Gmail and Outlook site modules were written from those sites' public page structure and have not yet been checked against the live sites; see docs/extension/files.md.
 - Chat sites change their pages often. A change can stop the extension from finding the box (it then blocks sending and warns) or from drawing values back (the answer then shows placeholders).
 - It hides what it recognises. Anything it does not recognise is sent as typed. It does not make data anonymous and it does not make a company compliant.
 - The site's own Copy button copies the placeholders, not the real values.
@@ -290,7 +291,7 @@ npm run extension:test-page
 
 Then in Chrome or Edge open `chrome://extensions`, turn on Developer mode, choose Load unpacked and pick the `extension` folder, and open `http://127.0.0.1:8737/noai-extension-test/`. The test page copies ChatGPT's chat box and shows, on the right, exactly what the website received.
 
-Tests: `test/extension.test.ts` (names, phones, emails and IDs never stay in the box that is sent; placeholders keep their numbers across messages; the real text comes back whole; the send hook stops the first press, lets the second through, fails closed when the box is missing, and records one receipt per send; receipts verify with `src/ledger.ts`).
+Tests: `test/extension.test.ts` (names, phones, emails and IDs never stay in the box that is sent; placeholders keep their numbers across messages; the real text comes back whole; the send hook stops the first press, lets the second through, fails closed when the box is missing, and records one receipt per send; receipts verify with `src/ledger.ts`), `test/extension-files.test.ts` (the Word and PDF readers, JSON with its shape kept, what is refused, the file hook, the site modules) and `test/extension-e2e.test.ts` (the built extension in a headless browser: attached files reach the test page as `.redacted.txt` copies with nothing planted inside, a scanned PDF is refused, the receipts verify).
 
 ## Agent vault: keys your AI agents use without seeing them
 
