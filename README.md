@@ -92,7 +92,7 @@ In the browser, **+ Import files** under the vault does the same in the tab, wit
 
 ## Names
 
-Names of people are hidden on the device as `[PERSON_1]`, `[PERSON_2]` and put back on the device when the answer comes in, exactly like phone numbers. There is no model involved: a fixed list of common English and Arabic given names, cue words ("Dr.", "my brother", "السيد", "أخي"), name chains ("bin", "Al-", "أبو", "عبد"), and the vault itself.
+Names of people are hidden on the device as `[PERSON_1]`, `[PERSON_2]` and put back on the device when the answer comes in, exactly like phone numbers. There is no model involved: a fixed list of common English and Arabic given names, cue words ("Dr.", "my brother", "السيد", "أخي"), name chains ("bin", "Al-", "أبو", "عبد"), and the vault itself. Two more readings run before redaction in the Node gate to catch names those rules miss, heuristics on the shape of the text and an optional on-device NER model that stays off until it is fetched and pinned; see [docs/DETECTION.md](docs/DETECTION.md).
 
 Before every disclosure NOAI reads the whole vault on the device and collects every person it names: names the rules above find in any note, the people who wrote in an imported WhatsApp chat, and imported contacts. Those names are hidden in whatever is sent, even in a passage where nothing points at them. So "My accountant is Zorbek Tamarind" in one note means "Zorbek paid the deposit" in another goes out as "[PERSON_1] paid the deposit". The list is rebuilt for each question and never stored or sent.
 
