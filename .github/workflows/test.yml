@@ -54,3 +54,17 @@ jobs:
       - run: npm run typecheck
 
       - run: npm test
+
+      # Adversarial documents with known private values go through the redactor.
+      # The run fails when the leak rate or the over-hide rate is over its ceiling
+      # (docs/LEAK-RATE.md). The full report is kept whether it passes or not.
+      - name: Measure the leak rate
+        run: npm run redteam -- --json redteam.json --cases 5000 --max-leak 0.15 --max-overhide 0.09
+
+      - name: Keep the red team report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redteam-node-${{ matrix.node }}
+          path: redteam.json
+          if-no-files-found: ignore
