@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify [checkpoint] | checkpoint [out] | serve
+ * noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask [--preview] <question> | deny <id|source> | deny --list | allow <id|source> | tape | verify [checkpoint] | checkpoint [out] | serve
  *
  * The passphrase comes from NOAI_PASSPHRASE. The Nebius key from NEBIUS_API_KEY
  * (npm scripts load .env, which is gitignored).
@@ -9,6 +9,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { ask, remember } from './agent.ts';
 import { configFromEnv } from './gate.ts';
 import { scrub } from './crypto.ts';
+import { denyCount } from './deny.ts';
+import { allow, deny, denyPassages, denyPathFor, describeDeny, readDenyList } from './deny-file.ts';
+import { terminalPreview } from './preview-cli.ts';
 import { importFile } from './importer.ts';
 import { noaiHome } from './home.ts';
 import { knownPeople } from './people.ts';
@@ -84,17 +87,49 @@ async function main(): Promise<void> {
       return;
     }
     case 'ask': {
-      const question = args.join(' ');
-      if (!question) throw new Error('Usage: noai ask <question>');
+      // --preview: see the redacted passages first and say y, n, drop 2,5 or never 3 before anything leaves.
+      const preview = args.includes('--preview');
+      const question = args.filter((a) => a !== '--preview').join(' ');
+      if (!question) throw new Error('Usage: noai ask [--preview] <question>');
       const v = await openVault(root, passphrase());
-      const r = await ask(v, configFromEnv(root), question);
+      const opts = preview
+        ? { preview: terminalPreview({ input: process.stdin, output: process.stdout, interactive: !!process.stdin.isTTY, never: async (ids: string[]) => { await denyPassages(root, ids); } }) }
+        : {};
+      const r = await ask(v, configFromEnv(root), question, 3, undefined, undefined, null, opts);
       console.log(`\n${r.answer}\n`);
       console.log('--- what left this device ---');
       console.log(r.disclosed);
       console.log('--- receipt ---');
       console.log(JSON.stringify(r.signed.receipt, null, 2));
       console.log(`chain entry ${String(r.entry.seq)}  ${r.entry.entryHash.slice(0, 16)}  ${String(r.ms)} ms  retrieval ${r.retriever}`);
+      if (r.denied) console.log(`${String(r.denied)} passage${r.denied === 1 ? '' : 's'} kept out of ranking by the deny list.`);
+      if (r.signed.receipt.dropped) console.log(`${String(r.signed.receipt.dropped)} passage${r.signed.receipt.dropped === 1 ? '' : 's'} dropped at the preview; the receipt records the count.`);
       for (const m of r.remembered) console.log(`remembered: ${m.body}`);
+      closeVault(v);
+      return;
+    }
+    case 'deny':
+    case 'allow': {
+      // noai deny <id|source> | noai deny --list | noai allow <id|source>. The list is deny.json next to the vault,
+      // read before every question; a denied passage is never ranked, so it never reaches a preview or the gate.
+      const arg = args.join(' ').trim();
+      if (!arg || (cmd === 'allow' && arg === '--list')) throw new Error(`Usage: noai ${cmd} <passage id | note id | source title>${cmd === 'deny' ? ' | noai deny --list' : ''}`);
+      const v = await openVault(root, passphrase());
+      if (arg === '--list') {
+        const list = await readDenyList(root);
+        const lines = describeDeny(v, list);
+        console.log(`${String(denyCount(list))} entr${denyCount(list) === 1 ? 'y' : 'ies'} in ${denyPathFor(root)}. Nothing listed here ever leaves this device.`);
+        for (const l of lines) {
+          const what = l.kind === 'source' ? `source  ${l.title ?? `(no note has this title now; remove it with noai allow sourcekey:${l.value})`}` : `${l.kind === 'note' ? 'note    ' : 'passage '}${l.value}  ${l.title ?? '(no such note now)'}`;
+          console.log(`  ${what}`);
+        }
+        closeVault(v);
+        return;
+      }
+      const r = cmd === 'deny' ? await deny(v, root, arg) : await allow(v, root, arg);
+      const name = r.kind === 'source' ? `every note titled "${r.value}"` : `${r.kind} ${r.value}`;
+      if (cmd === 'deny') console.log(r.changed ? `Denied: ${name}. It will not be retrieved or sent.${r.known ? '' : ' Nothing in the vault matches it yet; the entry waits for it.'}` : `${name} was already denied.`);
+      else console.log(r.changed ? `Allowed again: ${name}.` : `${name} was not on the deny list.`);
       closeVault(v);
       return;
     }
@@ -132,7 +167,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.error('noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask <question> | tape | verify [checkpoint] | checkpoint [out] | serve');
+      console.error('noai init | seed | add <title> <text> | import <file...> | remember <fact> | people | ask [--preview] <question> | deny <id|source> | deny --list | allow <id|source> | tape | verify [checkpoint] | checkpoint [out] | serve');
       process.exitCode = 1;
   }
 }
