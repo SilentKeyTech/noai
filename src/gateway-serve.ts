@@ -19,11 +19,13 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { forwardChat, forwardChatStream, type GatewayConfig, GatewayError, gatewayConfigFromEnv, httpStreamTransport, httpTransport, type StreamTransport, type Transport } from './gate.ts';
+import { type ExportFilter, readRecord, selectRecords, toJsonl, toReport, toSyslog } from './exports.ts';
+import { forwardChat, forwardChatStream, type GatewayAccess, type GatewayConfig, GatewayError, gatewayConfigFromEnv, httpStreamTransport, httpTransport, type StreamTransport, type Transport } from './gate.ts';
 import { noaiHome } from './home.ts';
 import { readLedger, readReceipts, verifyLedger } from './ledger.ts';
 import { knownPeople } from './people.ts';
-import { accessOf, authenticateToken, checkPassword, readStaff, revokeStaff, setAccess } from './staff.ts';
+import { utcDay } from './policy.ts';
+import { accessOf, type AccessPatch, authenticateToken, checkPassword, type Policy, policyOf, readStaff, revokeStaff, setAccess } from './staff.ts';
 import { type OpenVault, openVault, readDisclosure, readNotes } from './vault.ts';
 
 const MAX_BODY = 1024 * 1024;
@@ -39,6 +41,35 @@ export interface GatewayServerOptions {
   allowedOrigins?: string[];
   transport?: Transport;
   streamTransport?: StreamTransport;
+  /** the clock the daily limit is counted by; the real one unless a test says otherwise */
+  now?: () => Date;
+  /** the controller named in the processing report, from NOAI_CONTROLLER */
+  controller?: string;
+}
+
+/** The access a person's record gives the gate, with only the limits that are set. */
+export function gatewayAccessOf(access: ReturnType<typeof accessOf>, policy: Policy, now: () => Date): GatewayAccess {
+  return {
+    showReal: access.showReal,
+    ...(policy.revealKinds ? { revealKinds: policy.revealKinds } : {}),
+    ...(policy.kindsBlocked.length ? { kindsBlocked: policy.kindsBlocked } : {}),
+    ...(policy.dailyBytes !== null ? { dailyBytes: policy.dailyBytes, day: utcDay(now()) } : {}),
+    ...(policy.alertAbove !== null ? { alertAbove: policy.alertAbove } : {}),
+    ...(policy.localOnly ? { localOnly: true } : {}),
+  };
+}
+
+/** ?from=&to=&person= from an admin export URL. Unknown or empty parameters are ignored. */
+function exportFilter(url: string): ExportFilter {
+  const q = new URL(url, 'http://gateway.invalid').searchParams;
+  const f: ExportFilter = {};
+  const from = q.get('from')?.trim();
+  const to = q.get('to')?.trim();
+  const person = q.get('person')?.trim();
+  if (from) f.from = from;
+  if (to) f.to = to;
+  if (person) f.person = person;
+  return f;
 }
 
 /** "amal:secret,omar:secret" -> name to secret. Secrets must be long enough to resist guessing. */
@@ -97,6 +128,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
   const models = [...new Set([opts.cfg.model, ...(opts.models ?? [])])];
   const tokens = opts.tokens ?? new Map<string, string>();
   const root = opts.cfg.root;
+  const now = opts.now ?? (() => new Date());
   const sessions = new Map<string, { name: string; expires: number }>();
   const fails = new Map<string, number[]>();
 
@@ -167,13 +199,36 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
         admin: name,
         verdict: verifyLedger(entries, receipts),
         perStaff,
-        staff: (await readStaff(root)).map((s) => ({ name: s.name, role: s.role, createdAt: s.createdAt, revokedAt: s.revokedAt ?? null, access: accessOf(s) })),
+        staff: (await readStaff(root)).map((s) => ({ name: s.name, role: s.role, createdAt: s.createdAt, revokedAt: s.revokedAt ?? null, access: accessOf(s), policy: policyOf(s) })),
         models,
+        localUpstream: opts.cfg.local ? { model: opts.cfg.local.model, kinds: opts.cfg.localKinds ?? [] } : null,
         entries: entries.slice(-200).reverse().map((e) => {
           const r = byId.get(e.receiptId);
-          return { seq: e.seq, receiptId: e.receiptId, at: e.at, model: e.model, bytes: e.payloadBytes, hash: e.payloadHash, client: r?.client ?? null, endpoint: r?.endpoint ?? null, redactions: r?.redactions ?? {}, outcome: r?.outcome ?? null, fellBack: r?.fellBack === true };
+          return { seq: e.seq, receiptId: e.receiptId, at: e.at, model: e.model, bytes: e.payloadBytes, hash: e.payloadHash, client: r?.client ?? null, endpoint: r?.endpoint ?? null, redactions: r?.redactions ?? {}, outcome: r?.outcome ?? null, fellBack: r?.fellBack === true, route: r?.route ?? null };
         }),
       });
+    }
+    // Exports: read from the record files, never from the vault. Nothing in them is request text.
+    const exported = /^\/admin\/api\/export\/(receipts\.jsonl|syslog\.log|report\.md)$/.exec(path);
+    if (exported && req.method === 'GET') {
+      let filter: ExportFilter;
+      let records: ReturnType<typeof selectRecords>;
+      const record = await readRecord(root);
+      try {
+        filter = exportFilter(req.url ?? '');
+        records = selectRecords(record, filter);
+      } catch (e) {
+        return fail(res, 400, e instanceof Error ? e.message : String(e));
+      }
+      const file = exported[1] ?? '';
+      const [type, text] = file === 'receipts.jsonl'
+        ? ['application/x-ndjson', toJsonl(records)]
+        : file === 'syslog.log'
+          ? ['text/plain; charset=utf-8', toSyslog(records)]
+          : ['text/markdown; charset=utf-8', toReport(record, filter, opts.controller ? { controller: opts.controller } : {})];
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'content-disposition': `attachment; filename="noai-${file}"`, ...headers });
+      res.end(text);
+      return;
     }
     const body = /^\/admin\/api\/receipts\/([\w-]+)\/body$/.exec(path);
     if (body && req.method === 'GET') {
@@ -189,9 +244,9 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
     }
     if (path === '/admin/api/access' && req.method === 'POST') {
       const raw = await readBody(req);
-      const b = raw === null ? null : (JSON.parse(raw) as { name?: unknown; paused?: unknown; models?: unknown; showReal?: unknown });
+      const b = raw === null ? null : (JSON.parse(raw) as { name?: unknown; paused?: unknown; models?: unknown; showReal?: unknown; dailyBytes?: unknown; kindsBlocked?: unknown; revealKinds?: unknown; alertAbove?: unknown; localOnly?: unknown });
       if (!b || typeof b.name !== 'string') return fail(res, 400, 'Which person?');
-      const patch: Parameters<typeof setAccess>[2] = {};
+      const patch: AccessPatch = {};
       if (b.paused !== undefined) {
         if (typeof b.paused !== 'boolean') return fail(res, 400, 'paused is true or false.');
         if (b.paused && b.name === name) return fail(res, 400, 'You cannot pause yourself.');
@@ -205,9 +260,31 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
         if (b.models !== null && !(Array.isArray(b.models) && b.models.every((m) => typeof m === 'string'))) return fail(res, 400, 'models is a list of model ids, or null for all.');
         patch.models = b.models as string[] | null;
       }
+      const isKinds = (x: unknown): x is string[] | null => x === null || (Array.isArray(x) && x.every((k) => typeof k === 'string'));
+      const isBytes = (x: unknown): x is number | null => x === null || (typeof x === 'number' && Number.isInteger(x) && x >= 0);
+      if (b.dailyBytes !== undefined) {
+        if (!isBytes(b.dailyBytes)) return fail(res, 400, 'dailyBytes is a whole number of bytes, or null for no limit.');
+        patch.dailyBytes = b.dailyBytes;
+      }
+      if (b.alertAbove !== undefined) {
+        if (!isBytes(b.alertAbove)) return fail(res, 400, 'alertAbove is a whole number of bytes, or null for no alerts.');
+        patch.alertAbove = b.alertAbove;
+      }
+      if (b.kindsBlocked !== undefined) {
+        if (!isKinds(b.kindsBlocked)) return fail(res, 400, 'kindsBlocked is a list of kinds, or null for none.');
+        patch.kindsBlocked = b.kindsBlocked;
+      }
+      if (b.revealKinds !== undefined) {
+        if (!isKinds(b.revealKinds)) return fail(res, 400, 'revealKinds is a list of kinds, or null for none.');
+        patch.revealKinds = b.revealKinds;
+      }
+      if (b.localOnly !== undefined) {
+        if (typeof b.localOnly !== 'boolean') return fail(res, 400, 'localOnly is true or false.');
+        patch.localOnly = b.localOnly;
+      }
       try {
         const who = await setAccess(root, b.name, patch);
-        return who ? send(res, 200, { ok: true, access: accessOf(who) }) : fail(res, 404, 'No such active person.');
+        return who ? send(res, 200, { ok: true, access: accessOf(who), policy: policyOf(who) }) : fail(res, 404, 'No such active person.');
       } catch (e) {
         return fail(res, 400, e instanceof Error ? e.message : String(e));
       }
@@ -268,7 +345,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
       const asked = typeof request.model === 'string' && request.model ? request.model : opts.cfg.model;
       if (!access.models.includes(asked)) return fail(res, 403, `You may not use ${asked.slice(0, 80)}. Nothing was sent. Ask your admin, or use: ${access.models.join(', ')}`);
     }
-    const shown = { showReal: access.showReal };
+    const shown = gatewayAccessOf(access, person?.policy ?? policyOf(null), now);
 
     // Names are re-read per request, so a contact added to the vault is hidden from the next call.
     const known = knownPeople(readNotes(opts.vault));
@@ -294,7 +371,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
         }, streamTransport, known, shown);
         model = r.model;
         begin();
-        res.end(`${event({}, r.finishReason ?? 'stop', { noai: { receiptId: r.signed.receipt.receiptId, seq: r.entry.seq, payloadHash: r.signed.receipt.payloadHash, redactions: r.redactions, model: r.model, ...(r.fellBack ? { fellBack: true } : {}) } })}data: [DONE]\n\n`);
+        res.end(`${event({}, r.finishReason ?? 'stop', { noai: { receiptId: r.signed.receipt.receiptId, seq: r.entry.seq, payloadHash: r.signed.receipt.payloadHash, redactions: r.redactions, model: r.model, route: r.route, ...(r.fellBack ? { fellBack: true } : {}) } })}data: [DONE]\n\n`);
       } catch (e) {
         // Before the first piece there is still time to answer with a plain error; after it, end the stream with one.
         if (!begun) throw e;
@@ -328,11 +405,13 @@ async function main(): Promise<void> {
   const list = (name: string): string[] => (process.env[name] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const host = process.env.NOAI_GATEWAY_HOST ?? '127.0.0.1';
   const port = Number(process.env.NOAI_GATEWAY_PORT ?? 7794);
-  createGatewayServer({ vault, cfg, tokens, models: list('NOAI_GATEWAY_MODELS'), allowedOrigins: list('NOAI_GATEWAY_ALLOWED_ORIGINS') }).listen(port, host, () => {
+  const controller = process.env.NOAI_CONTROLLER?.trim();
+  createGatewayServer({ vault, cfg, tokens, models: list('NOAI_GATEWAY_MODELS'), allowedOrigins: list('NOAI_GATEWAY_ALLOWED_ORIGINS'), ...(controller ? { controller } : {}) }).listen(port, host, () => {
     console.log(`NOAI gateway on http://${host}:${String(port)}/v1  (data in ${root})`);
     console.log(`Forwarding to ${new URL(cfg.baseUrl).host} for ${String(tokens.size + people.length)} person(s): ${[...tokens.keys(), ...people.map((p) => p.name)].join(', ')}`);
     if (cfg.fallback) console.log(`Fallback: ${cfg.fallback.model} at ${new URL(cfg.fallback.baseUrl).host}, when the main upstream fails or sends nothing within ${String(cfg.fallbackAfterMs)} ms`);
     else if (process.env.NOAI_GATEWAY_FALLBACK_UPSTREAM) console.log('Warning: NOAI_GATEWAY_FALLBACK_UPSTREAM is set but NOAI_GATEWAY_FALLBACK_KEY is not, so there is no fallback.');
+    if (cfg.local) console.log(`Local upstream: ${cfg.local.model} at ${new URL(cfg.local.baseUrl).host}, for requests holding ${(cfg.localKinds ?? []).join(', ')} and for people marked local-only. No fallback on that route.`);
     console.log(`Receipts page: http://${host}:${String(port)}/admin${people.some((p) => p.role === 'admin') ? '' : '   (no admin yet: npm run staff -- add <name> --admin)'}`);
     if (!cfg.apiKey) console.log('Warning: no upstream key set. Every call will be refused until NOAI_GATEWAY_KEY or NEBIUS_API_KEY is set.');
   });
