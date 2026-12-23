@@ -1,0 +1,22 @@
+{
+  "customer": {
+    "name": "Sami Haddad",
+    "phone": "0551234567",
+    "email": "sami.haddad@example.com",
+    "id": "1012345678"
+  },
+  "items": [
+    {
+      "sku": "RNW-24",
+      "note": "Renewal for Sami Haddad",
+      "qty": 2
+    },
+    {
+      "sku": "SUP-01",
+      "note": "Support, first year",
+      "qty": 1
+    }
+  ],
+  "paid": false,
+  "total": 4200.5
+}
