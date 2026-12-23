@@ -1,0 +1,28 @@
+{
+  "name": "NOAI+",
+  "short_name": "NOAI",
+  "description": "A personal AI that answers questions about your life without the model ever seeing it. Your vault stays in this browser.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F25C05",
+  "theme_color": "#F25C05",
+  "icons": [
+    { "src": "./brand/noai-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./brand/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "./share.html",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        { "name": "files", "accept": ["text/plain", "text/markdown", "application/pdf", ".txt", ".md", ".pdf"] }
+      ]
+    }
+  }
+}

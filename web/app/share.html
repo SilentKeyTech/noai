@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared to NOAI+</title>
+<meta name="description" content="Something was shared into NOAI. Choose whether to ask about it or keep it as a note. Nothing has left this device.">
+<link rel="icon" href="./brand/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#F25C05">
+<style>
+  @font-face { font-family: 'Tenor Sans'; font-style: normal; font-weight: 400; src: url('./tenor-sans.woff2') format('woff2'); font-display: swap; }
+  :root {
+    --font: "Tenor Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --page: radial-gradient(620px 520px at 8% 8%, #FFB54D 0%, rgba(255,181,77,0) 70%), radial-gradient(760px 560px at 78% 0%, #FF6400 0%, rgba(255,100,0,0) 70%), radial-gradient(620px 520px at 96% 96%, #D03400 0%, rgba(208,52,0,0) 70%), #F25C05;
+    --ink: #0A0A0A; --ink2: rgba(10,10,10,.76); --rule: rgba(10,10,10,.16);
+    --glass: linear-gradient(135deg, rgba(255,255,255,.30) 0%, rgba(255,255,255,.12) 42%, rgba(255,255,255,.08) 100%); --glass-edge: rgba(255,255,255,.55);
+    --sub: rgba(255,255,255,.16); --sub-edge: rgba(255,255,255,.45);
+    --btn: linear-gradient(180deg, #2C2521 0%, #0A0A0A 100%); --btn-ink: #FF9A4D;
+    --ghost: rgba(255,255,255,.24); --ghost-edge: rgba(10,10,10,.35);
+  }
+  html { background: var(--page); background-attachment: fixed; min-height: 100%; }
+  body { margin: 0; min-height: 100vh; color: var(--ink); font: 400 15px/1.55 var(--font); -webkit-font-smoothing: antialiased; display: grid; place-items: start center; padding: 24px; box-sizing: border-box; }
+  .glass { position: relative; overflow: hidden; width: min(640px, 100%); background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 20px; padding: 24px 26px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
+  .glass > * { position: relative; }
+  .lbl { font: 400 13.5px/1.2 var(--font); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
+  .big { font-size: 17.5px; line-height: 1.45; margin: 0; }
+  .dim { color: var(--ink2); font-size: 13.5px; line-height: 1.5; margin: 0; }
+  .what { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--sub); border: 1px solid var(--sub-edge); }
+  .line { margin: 0; white-space: pre-wrap; word-break: break-word; }
+  .line .lbl { display: block; font-size: 11.5px; color: var(--ink2); margin-bottom: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .primary { height: 42px; padding: 0 22px; border-radius: 10px; border: 0; background: var(--btn); color: var(--btn-ink); font: 400 14.5px var(--font); cursor: pointer; }
+  .ghost { min-height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--ghost-edge); background: var(--ghost); color: var(--ink); font: 400 13px var(--font); cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .note { margin: 0; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink2); }
+  .hidden { display: none !important; }
+  a { color: var(--ink); }
+</style>
+</head>
+<body>
+<main class="glass">
+  <h1 class="lbl">Shared to NOAI</h1>
+  <div id="empty" class="hidden">
+    <p class="big">Nothing is waiting here.</p>
+    <p class="dim">Share text, a link, or a .txt, .md or .pdf file to NOAI from another app and it lands on this page. On Android that needs the app installed from the browser menu; iOS does not offer this yet.</p>
+    <p class="dim" style="margin-top:12px"><a href="./">Back to NOAI</a></p>
+  </div>
+  <div id="got" class="hidden">
+    <p class="big">This was shared in. Nothing has left this device.</p>
+    <div class="what" id="what"></div>
+    <p class="dim">Ask about it and it goes through the gate like a typed question: you see the redacted text first and decide. Keep it and it is sealed into your vault, and nothing is sent.</p>
+    <div class="row">
+      <button class="primary" id="ask">Ask about it</button>
+      <button class="ghost" id="note">Keep as a note</button>
+      <button class="ghost" id="discard">Discard</button>
+    </div>
+    <p class="dim" id="askhint"></p>
+    <p class="note">If the vault is locked, the item waits in this browser until you unlock it.</p>
+  </div>
+</main>
+<script type="module" src="./share.js"></script>
+</body>
+</html>

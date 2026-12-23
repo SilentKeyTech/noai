@@ -100,6 +100,19 @@ describe('only the gate touches the network', () => {
         assert.deepEqual([...code.matchAll(/fetch\(([^)]*)\)/g)].map((m) => m[1]), ["'./demo-notes.json'"], 'app.js fetches one relative file of its own');
         continue;
       }
+      if (f === 'sw.js') {
+        // The service worker is the one other file allowed the word: it listens for the browser's 'fetch'
+        // events and, for a shell file of this app that is not cached yet, passes the browser's own request
+        // on unchanged. It is held to that here: it handles nothing from another origin, it never builds a
+        // URL to send to, and every fetch() call is of event.request after the same-origin check.
+        assert.deepEqual(found.sort(), ['fetch', "string 'fetch'"], 'sw.js may only use fetch, as the event name and the pass-through');
+        const code = readFileSync(new URL(f, app), 'utf8');
+        assert.deepEqual([...code.matchAll(/fetch\(([^)]*)\)/g)].map((m) => m[1]), ['event.request'], 'sw.js passes on the browser\'s own request and nothing else');
+        assert.match(code, /if \(url\.origin !== self\.location\.origin\) return;/, 'sw.js steps aside for any other origin');
+        assert.ok(code.indexOf('url.origin !== self.location.origin') < code.indexOf('fetch(event.request)'), 'the origin check comes before the pass-through');
+        assert.ok(!/importScripts\((?!'\.\/lib\/shell\.js')/.test(code), 'sw.js loads only the generated shell list');
+        continue;
+      }
       if (found.length) offenders.push(`${f}: ${found.join(', ')}`);
     }
     assert.deepEqual(offenders, []);
