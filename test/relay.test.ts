@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { _resetLimits, MAX_TOKENS, refuse, relay } from '../relay/core.mjs';
-import { DEFAULT_MODEL, FAST_MODEL, requestBody, SYSTEM } from '../src/prompt.ts';
+import { DEFAULT_MODEL, FAST_MODEL, requestBody, SYSTEM, SYSTEM_SURROGATES } from '../src/prompt.ts';
 import { readSource } from './source.ts';
 
 const DISCLOSED = 'PASSAGES\n[P1] Family\nSami turns 30.\n\nQUESTION\nSami birthday';
@@ -57,6 +57,12 @@ describe('the relay refuses what is not a NOAI disclosure', () => {
   it('accepts the exact body the gate builds, for either model', () => {
     assert.equal(refuse(good), null);
     assert.equal(refuse(requestBody(FAST_MODEL, 1, 'PASSAGES\n(none matched)\n\nQUESTION\nhi')), null);
+  });
+  it('accepts the body the gate builds in stand-in mode, and nothing in between the two system prompts', () => {
+    const standIns = requestBody(DEFAULT_MODEL, 1, 'PASSAGES\n[P1] Birthday\nRami turns 30 in May.\n\nQUESTION\nwhen?', SYSTEM_SURROGATES);
+    assert.equal(refuse(standIns), null);
+    assert.equal(refuse(standIns.replace(SYSTEM_SURROGATES.slice(-20), `${SYSTEM_SURROGATES.slice(-20)} `)), 'Not a NOAI disclosure.');
+    assert.notEqual(SYSTEM, SYSTEM_SURROGATES);
   });
 
   for (const [what, body, why] of WRONG) {

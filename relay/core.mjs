@@ -4,8 +4,8 @@
  * minute, because it is the one component the owner has to trust.
  *
  * What it does:
- *   - accepts one shape of request: a NOAI disclosure, with NOAI's own system
- *     prompt, an allowlisted Nemotron model and a bounded size, byte for byte
+ *   - accepts one shape of request: a NOAI disclosure, with one of NOAI's two system
+ *     prompts, an allowlisted Nemotron model and a bounded size, byte for byte
  *     as the gate writes it. Anything else is refused, so the key cannot be
  *     borrowed as a general purpose model proxy
  *   - forwards the exact bytes it received, unparsed and unchanged, so the
@@ -18,7 +18,7 @@
  * One handler for every host: Netlify functions, the local server in
  * relay/serve.mjs, and the container for Nebius Serverless.
  */
-import { DEFAULT_MODEL, FAST_MODEL, SYSTEM } from '../src/prompt.ts';
+import { DEFAULT_MODEL, FAST_MODEL, SYSTEM, SYSTEM_SURROGATES } from '../src/prompt.ts';
 
 export const UPSTREAM = 'https://api.tokenfactory.nebius.com/v1/chat/completions';
 export const MAX_BODY_BYTES = 8000;
@@ -55,7 +55,7 @@ export function refuse(body) {
   if (!Number.isInteger(j.max_tokens) || j.max_tokens < 1 || j.max_tokens > MAX_TOKENS) return 'max_tokens out of range.';
   const m = j.messages;
   if (!Array.isArray(m) || m.length !== 2) return 'Expected exactly a system and a user message.';
-  if (m[0]?.role !== 'system' || m[0]?.content !== SYSTEM) return 'Not a NOAI disclosure.';
+  if (m[0]?.role !== 'system' || (m[0]?.content !== SYSTEM && m[0]?.content !== SYSTEM_SURROGATES)) return 'Not a NOAI disclosure.';
   if (m[1]?.role !== 'user' || typeof m[1]?.content !== 'string' || !m[1].content.startsWith('PASSAGES\n')) return 'Not a NOAI disclosure.';
   const allowed = new Set(['model', 'max_tokens', 'temperature', 'messages']);
   if (Object.keys(j).some((k) => !allowed.has(k))) return 'Unexpected field.';
