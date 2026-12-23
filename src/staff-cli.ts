@@ -58,11 +58,12 @@ function bytesOf(flags: string[], flag: string): number | undefined {
 
 /** The flags of `set` as a patch for setAccess. Throws on a flag that is unknown, incomplete or contradicts another. */
 export function parseSetFlags(flags: string[]): AccessPatch {
-  const KNOWN = new Set(['--pause', '--resume', '--models', '--all-models', '--hide-real', '--show-real', '--daily-bytes', '--no-daily-limit', '--block-kinds', '--block-none', '--reveal-kinds', '--reveal-none', '--alert-above', '--no-alert', '--local-only', '--any-route']);
+  const WITH_VALUE = new Set(['--models', '--daily-bytes', '--block-kinds', '--reveal-kinds', '--alert-above']);
+  const KNOWN = new Set([...WITH_VALUE, '--pause', '--resume', '--all-models', '--hide-real', '--show-real', '--no-daily-limit', '--block-none', '--reveal-none', '--no-alert', '--local-only', '--any-route']);
   for (let i = 0; i < flags.length; i++) {
     const f = flags[i] ?? '';
     if (f.startsWith('--') && !KNOWN.has(f)) throw new Error(`Unknown option ${f}. ${SET_USAGE}`);
-    if (!f.startsWith('--') && !(flags[i - 1] ?? '').startsWith('--')) throw new Error(`Unexpected "${f}". ${SET_USAGE}`);
+    if (!f.startsWith('--') && !WITH_VALUE.has(flags[i - 1] ?? '')) throw new Error(`Unexpected "${f}". ${SET_USAGE}`);
   }
   for (const [a, b] of [['--pause', '--resume'], ['--models', '--all-models'], ['--hide-real', '--show-real'], ['--daily-bytes', '--no-daily-limit'], ['--block-kinds', '--block-none'], ['--reveal-kinds', '--reveal-none'], ['--alert-above', '--no-alert'], ['--local-only', '--any-route']] as const) {
     if (flags.includes(a) && flags.includes(b)) throw new Error(`${a} and ${b} contradict each other.`);

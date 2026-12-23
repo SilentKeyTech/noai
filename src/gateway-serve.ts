@@ -20,7 +20,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { type ExportFilter, readRecord, selectRecords, toJsonl, toReport, toSyslog } from './exports.ts';
-import { forwardChat, forwardChatStream, type GatewayAccess, type GatewayConfig, GatewayError, gatewayConfigFromEnv, httpStreamTransport, httpTransport, type StreamTransport, type Transport } from './gate.ts';
+import { DEFAULT_LOCAL_KINDS, forwardChat, forwardChatStream, type GatewayAccess, type GatewayConfig, GatewayError, gatewayConfigFromEnv, httpStreamTransport, httpTransport, type StreamTransport, type Transport } from './gate.ts';
 import { noaiHome } from './home.ts';
 import { readLedger, readReceipts, verifyLedger } from './ledger.ts';
 import { knownPeople } from './people.ts';
@@ -201,7 +201,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
         perStaff,
         staff: (await readStaff(root)).map((s) => ({ name: s.name, role: s.role, createdAt: s.createdAt, revokedAt: s.revokedAt ?? null, access: accessOf(s), policy: policyOf(s) })),
         models,
-        localUpstream: opts.cfg.local ? { model: opts.cfg.local.model, kinds: opts.cfg.localKinds ?? [] } : null,
+        localUpstream: opts.cfg.local ? { model: opts.cfg.local.model, kinds: [...(opts.cfg.localKinds ?? DEFAULT_LOCAL_KINDS)] } : null,
         entries: entries.slice(-200).reverse().map((e) => {
           const r = byId.get(e.receiptId);
           return { seq: e.seq, receiptId: e.receiptId, at: e.at, model: e.model, bytes: e.payloadBytes, hash: e.payloadHash, client: r?.client ?? null, endpoint: r?.endpoint ?? null, redactions: r?.redactions ?? {}, outcome: r?.outcome ?? null, fellBack: r?.fellBack === true, route: r?.route ?? null };
@@ -411,7 +411,7 @@ async function main(): Promise<void> {
     console.log(`Forwarding to ${new URL(cfg.baseUrl).host} for ${String(tokens.size + people.length)} person(s): ${[...tokens.keys(), ...people.map((p) => p.name)].join(', ')}`);
     if (cfg.fallback) console.log(`Fallback: ${cfg.fallback.model} at ${new URL(cfg.fallback.baseUrl).host}, when the main upstream fails or sends nothing within ${String(cfg.fallbackAfterMs)} ms`);
     else if (process.env.NOAI_GATEWAY_FALLBACK_UPSTREAM) console.log('Warning: NOAI_GATEWAY_FALLBACK_UPSTREAM is set but NOAI_GATEWAY_FALLBACK_KEY is not, so there is no fallback.');
-    if (cfg.local) console.log(`Local upstream: ${cfg.local.model} at ${new URL(cfg.local.baseUrl).host}, for requests holding ${(cfg.localKinds ?? []).join(', ')} and for people marked local-only. No fallback on that route.`);
+    if (cfg.local) console.log(`Local upstream: ${cfg.local.model} at ${new URL(cfg.local.baseUrl).host}, for requests holding ${(cfg.localKinds ?? DEFAULT_LOCAL_KINDS).join(', ')} and for people marked local-only. No fallback on that route.`);
     console.log(`Receipts page: http://${host}:${String(port)}/admin${people.some((p) => p.role === 'admin') ? '' : '   (no admin yet: npm run staff -- add <name> --admin)'}`);
     if (!cfg.apiKey) console.log('Warning: no upstream key set. Every call will be refused until NOAI_GATEWAY_KEY or NEBIUS_API_KEY is set.');
   });
