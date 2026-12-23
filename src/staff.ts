@@ -14,6 +14,15 @@
  *   models     only these model ids; absent means every listed model
  *   showReal   false leaves the placeholders in the answer, so this person
  *              never sees the real values the gateway hid
+ *
+ * Policy is the finer grain, also per person and read on every request. A
+ * field that is absent means no limit, so a staff.json from before these
+ * fields reads exactly as it did:
+ *   dailyBytes    most bytes this person may send in one UTC day, counted from receipts
+ *   kindsBlocked  kinds of value (MEDICAL, IBAN, ...) that make a request refused before anything is sent
+ *   revealKinds   with showReal false, the kinds still put back in the answer; every other kind stays a placeholder
+ *   alertAbove    a request bigger than this still goes, and a line goes to alerts.jsonl
+ *   localOnly     every request of this person goes to the local upstream, or is refused if there is none
  */
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -27,6 +36,11 @@ export interface Access {
   paused?: boolean;
   models?: string[];
   showReal?: boolean;
+  dailyBytes?: number;
+  kindsBlocked?: string[];
+  revealKinds?: string[];
+  alertAbove?: number;
+  localOnly?: boolean;
 }
 
 /** What a person may do. No access record means everything. */
@@ -35,6 +49,42 @@ export const accessOf = (s: Pick<StaffRecord, 'access'> | null | undefined): { p
   models: s?.access?.models?.length ? [...s.access.models] : null,
   showReal: s?.access?.showReal !== false,
 });
+
+/** The limits on a person. null or an empty list means no limit; false means any route. */
+export interface Policy {
+  dailyBytes: number | null;
+  kindsBlocked: string[];
+  revealKinds: string[] | null;
+  alertAbove: number | null;
+  localOnly: boolean;
+}
+
+const bytesOrNull = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null);
+const kindsOf = (list: unknown): string[] => (Array.isArray(list) ? list.filter((k): k is string => typeof k === 'string' && KIND.test(k)) : []);
+
+/** The limits on a person. No access record, or one from before policy, means none. */
+export const policyOf = (s: Pick<StaffRecord, 'access'> | null | undefined): Policy => {
+  const a = s?.access;
+  const reveal = kindsOf(a?.revealKinds);
+  return {
+    dailyBytes: bytesOrNull(a?.dailyBytes),
+    kindsBlocked: kindsOf(a?.kindsBlocked),
+    revealKinds: reveal.length ? reveal : null,
+    alertAbove: bytesOrNull(a?.alertAbove),
+    localOnly: a?.localOnly === true,
+  };
+};
+
+/** A redaction kind as the receipts spell it: EMAIL, MEDICAL, IBAN. */
+export const KIND = /^[A-Z][A-Z_]{0,31}$/;
+
+/** "medical, iban" -> ['MEDICAL', 'IBAN'], or an error naming the first that is not a kind. */
+export function parseKinds(list: string[] | null | undefined): string[] {
+  const kinds = [...new Set((list ?? []).map((k) => k.trim().toUpperCase()).filter(Boolean))];
+  const bad = kinds.find((k) => !KIND.test(k));
+  if (bad !== undefined) throw new Error(`"${bad.slice(0, 40)}" is not a redaction kind. Kinds are upper-case words like MEDICAL, IBAN or SECRET.`);
+  return kinds;
+}
 
 export interface StaffRecord {
   name: string;
@@ -96,11 +146,34 @@ export async function revokeStaff(root: string, name: string): Promise<boolean> 
 
 const MODEL_ID = /^[\w./:@+-]{1,200}$/;
 
+export interface AccessPatch {
+  paused?: boolean;
+  models?: string[] | null;
+  showReal?: boolean;
+  /** null lifts the limit */
+  dailyBytes?: number | null;
+  /** [] or null lifts the block */
+  kindsBlocked?: string[] | null;
+  /** [] or null removes the list, so showReal alone decides */
+  revealKinds?: string[] | null;
+  /** null stops the alerts */
+  alertAbove?: number | null;
+  localOnly?: boolean;
+}
+
+/** A byte count for a limit: a whole number, zero or more. */
+function byteLimit(n: number | null, what: string): number | null {
+  if (n === null) return null;
+  if (!Number.isInteger(n) || n < 0) throw new Error(`${what} is a whole number of bytes, zero or more.`);
+  return n;
+}
+
 /**
  * Change what one active person may do. Only the fields given change;
- * `models: []` or `null` lifts the model limit.
+ * `models: []` or `null` lifts the model limit, and null lifts each policy
+ * limit the same way.
  */
-export async function setAccess(root: string, name: string, patch: { paused?: boolean; models?: string[] | null; showReal?: boolean }): Promise<StaffRecord | null> {
+export async function setAccess(root: string, name: string, patch: AccessPatch): Promise<StaffRecord | null> {
   const list = await readStaff(root);
   const who = list.find((s) => s.name === name && !s.revokedAt);
   if (!who) return null;
@@ -114,6 +187,30 @@ export async function setAccess(root: string, name: string, patch: { paused?: bo
     if (ids.length) next.models = ids;
     else delete next.models;
   }
+  if (patch.dailyBytes !== undefined) {
+    const n = byteLimit(patch.dailyBytes, 'dailyBytes');
+    if (n === null) delete next.dailyBytes;
+    else next.dailyBytes = n;
+  }
+  if (patch.alertAbove !== undefined) {
+    const n = byteLimit(patch.alertAbove, 'alertAbove');
+    if (n === null) delete next.alertAbove;
+    else next.alertAbove = n;
+  }
+  if (patch.kindsBlocked !== undefined) {
+    const kinds = parseKinds(patch.kindsBlocked);
+    if (kinds.length) next.kindsBlocked = kinds;
+    else delete next.kindsBlocked;
+  }
+  if (patch.revealKinds !== undefined) {
+    const kinds = parseKinds(patch.revealKinds);
+    if (kinds.length) next.revealKinds = kinds;
+    else delete next.revealKinds;
+  }
+  if (patch.localOnly !== undefined) {
+    if (patch.localOnly) next.localOnly = true;
+    else delete next.localOnly;
+  }
   who.access = next;
   await writeStaff(root, list);
   return who;
@@ -126,13 +223,13 @@ const same = (a: string, b: string): boolean => {
 };
 
 /** The person this bearer token belongs to, or null. Every record is compared, in constant time. */
-export async function authenticateToken(root: string, header: string | undefined): Promise<{ name: string; role: Role; access: ReturnType<typeof accessOf> } | null> {
+export async function authenticateToken(root: string, header: string | undefined): Promise<{ name: string; role: Role; access: ReturnType<typeof accessOf>; policy: Policy } | null> {
   const token = /^Bearer\s+(.+)$/i.exec(header ?? '')?.[1];
   if (!token) return null;
   const given = sha256(token);
   let found: StaffRecord | null = null;
   for (const s of await readStaff(root)) if (same(given, s.tokenHash) && !s.revokedAt) found = s;
-  return found ? { name: found.name, role: found.role, access: accessOf(found) } : null;
+  return found ? { name: found.name, role: found.role, access: accessOf(found), policy: policyOf(found) } : null;
 }
 
 /** Check an admin's password. A wrong name costs the same time as a wrong password. */
