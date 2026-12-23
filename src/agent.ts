@@ -8,13 +8,14 @@
  *     sealed. The model only ever saw placeholders, so what it asks to keep is
  *     turned back into the real values here, never on the server.
  */
+import { deniedFor } from './deny-file.ts';
 import { type Embedder, loadEmbedder } from './embed.ts';
-import { disclose, type GateConfig, type GateResult, type Transport, httpTransport } from './gate.ts';
+import { disclose, type DiscloseOptions, type GateConfig, type GateResult, type Transport, httpTransport } from './gate.ts';
 import { MEMORY_TITLE, minimalSet, rememberIntent, splitMemories } from './memory.ts';
 import { knownPeople } from './people.ts';
 import { Bm25Retriever, HybridRetriever, type Scored } from './retrieve.ts';
 import { detectSkill, type Skill, skillQuestion, splitReminders } from './skills.ts';
-import type { Note } from './types.ts';
+import type { Chunk, Note } from './types.ts';
 import { addNote, type OpenVault, readNotes } from './vault.ts';
 
 export interface AskResult extends GateResult {
@@ -28,7 +29,11 @@ export interface AskResult extends GateResult {
   reminders: Note[];
   /** the skill that shaped the question, if any */
   skill: Skill['id'] | null;
+  /** how many passages the deny list kept out of ranking altogether */
+  denied: number;
 }
+
+export interface AskOptions extends DiscloseOptions {}
 
 export interface RememberResult {
   kind: 'memory';
@@ -64,18 +69,27 @@ export async function ask(
   transport: Transport = httpTransport,
   embedder: Embedder | null | undefined = undefined,
   skill: Skill | null = null,
+  opts: AskOptions = {},
 ): Promise<AskResult> {
   const notes = readNotes(v);
   const emb = embedder === undefined ? await sharedEmbedder() : embedder;
   const limit = skill ? skill.passages : k;
+  // The deny list (deny.json next to the vault) is applied before ranking: a denied passage is not in the corpus at all.
+  const denied = await deniedFor(v, cfg.root, notes);
+  let kept = 0;
+  const skip = (c: Chunk): boolean => {
+    const out = denied.skip(c);
+    if (out) kept++;
+    return out;
+  };
   // Ranking uses the owner's words, never the task line a skill adds.
   const hits: Scored[] = limit === 0 ? [] : emb
-    ? await new HybridRetriever(notes, emb).search(question, limit * 2)
-    : new Bm25Retriever(notes).search(question, limit * 2);
+    ? await new HybridRetriever(notes, emb, skip).search(question, limit * 2)
+    : new Bm25Retriever(notes, skip).search(question, limit * 2);
   // Minimal disclosure is the product, not a setting.
   const chosen = minimalSet(hits, limit).map((h) => h.chunk);
-  // Every person the vault names is hidden, not only those the chosen passages point at.
-  const result = await disclose(v, cfg, skill ? skillQuestion(skill, question) : question, chosen, transport, knownPeople(notes));
+  // Every person the vault names is hidden, not only those the chosen passages point at, and the denied notes still count.
+  const result = await disclose(v, cfg, skill ? skillQuestion(skill, question) : question, chosen, transport, knownPeople(notes), opts);
 
   const split = splitReminders(result.answer);
   const { answer, facts } = splitMemories(split.answer);
@@ -83,7 +97,7 @@ export async function ask(
   for (const r of split.reminders) reminders.push(await addNote(v, r.due, r.what, 'reminder'));
   const remembered: Note[] = [];
   for (const f of facts) remembered.push((await remember(v, f)).note);
-  return { ...result, answer, candidates: hits.length, used: chosen.length, retriever: emb ? 'hybrid' : 'bm25', remembered, reminders, skill: skill?.id ?? null };
+  return { ...result, answer, candidates: hits.length, used: chosen.length, retriever: emb ? 'hybrid' : 'bm25', remembered, reminders, skill: skill?.id ?? null, denied: kept };
 }
 
 /** One turn from the UI or CLI: a memory to keep, or a question to answer. */
@@ -93,8 +107,9 @@ export async function respond(
   text: string,
   transport: Transport = httpTransport,
   embedder?: Embedder | null,
+  opts: AskOptions = {},
 ): Promise<RememberResult | ({ kind: 'answer' } & AskResult)> {
   const fact = rememberIntent(text);
   if (fact) return remember(v, fact);
-  return { kind: 'answer', ...(await ask(v, cfg, text, 3, transport, embedder, detectSkill(text))) };
+  return { kind: 'answer', ...(await ask(v, cfg, text, 3, transport, embedder, detectSkill(text), opts)) };
 }

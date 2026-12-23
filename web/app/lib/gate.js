@@ -32,11 +32,54 @@ class Unanswered extends Error {
 
 export const httpTransport = (url, init) => fetch(url, init);
 
-export async function disclose(v, cfg, question, chunks, transport = httpTransport, known = {}) {
+/** Which kinds of value were hidden in one redacted text, counting each placeholder once. Mirrors kindsIn in src/gate.ts. */
+export function kindsIn(redacted) {
+  const seen = new Set();
+  for (const m of redacted.matchAll(/\[([A-Z]+)_\d+\]/g)) seen.add(m[0]);
+  const out = {};
+  for (const ph of seen) {
+    const kind = ph.slice(1, ph.indexOf('_'));
+    out[kind] = (out[kind] ?? 0) + 1;
+  }
+  return out;
+}
+
+const passageId = (c) => `${c.noteId}:${c.index}`;
+
+/**
+ * opts.preview, when given, is shown what would leave (redacted) and answers
+ * true, false, or { send, drop: [passage ids] }. A refusal throws GateRefused
+ * before any byte leaves; dropped passages are taken out and the prompt is
+ * redacted again from what is left. The receipt counts them as `dropped`.
+ */
+export async function disclose(v, cfg, question, chunks, transport = httpTransport, known = {}, opts = {}) {
   const started = Date.now();
 
   // 1. redact, with one placeholder space across question and passages
-  const red = prepareDisclosure(question, chunks, known);
+  let red = prepareDisclosure(question, chunks, known);
+
+  // 1b. preview: the owner decides. Nothing has been sent.
+  let dropped = 0;
+  if (opts.preview) {
+    const preview = {
+      passages: chunks.map((c, i) => ({ id: passageId(c), source: red.passages[i]?.title ?? '', redactedText: red.passages[i]?.text ?? '', kinds: kindsIn(`${red.passages[i]?.title ?? ''} ${red.passages[i]?.text ?? ''}`) })),
+      question: red.question,
+      prompt: red.disclosed,
+      totals: { passages: chunks.length, redactions: red.counts, bytes: utf8(red.disclosed).length },
+    };
+    const decision = await opts.preview(preview);
+    const send = typeof decision === 'boolean' ? decision : decision.send;
+    if (!send) throw new GateRefused('Refused at the preview. Nothing was sent.');
+    const drop = new Set(typeof decision === 'boolean' ? [] : decision.drop ?? []);
+    if (drop.size) {
+      const kept = chunks.filter((c) => !drop.has(passageId(c)));
+      dropped = chunks.length - kept.length;
+      if (dropped) {
+        chunks = kept;
+        red = prepareDisclosure(question, chunks, known);
+      }
+    }
+  }
 
   // 5. receipt, signed and chained, for every attempt that sent bytes
   const receiptFor = async (model, body, text, usage, outcome) => {
@@ -56,6 +99,7 @@ export async function disclose(v, cfg, question, chunks, transport = httpTranspo
       usage,
       signer: v.data.device.publicKey,
       ...(outcome ? { outcome } : {}),
+      ...(dropped ? { dropped } : {}),
     };
     const sk = await unwrapSecretKey(v);
     const signed = signDisclosure(receipt, sk);

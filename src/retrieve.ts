@@ -66,8 +66,13 @@ export class Bm25Retriever implements Retriever {
   private readonly k1 = 1.4;
   private readonly b = 0.75;
 
-  constructor(notes: Note[]) {
-    this.docs = notes.flatMap((n) => chunkNote(n)).map((chunk) => {
+  /**
+   * `skip` says which passages must never be ranked at all: the owner's deny
+   * list (deny.ts). A skipped passage is not in the corpus, so it cannot be
+   * chosen, cannot reach a preview, and does not shape the scores of the rest.
+   */
+  constructor(notes: Note[], skip: (c: Chunk) => boolean = () => false) {
+    this.docs = notes.flatMap((n) => chunkNote(n)).filter((c) => !skip(c)).map((chunk) => {
       const toks = tokens(`${chunk.title} ${chunk.text}`);
       const tf = new Map<string, number>();
       for (const t of toks) tf.set(t, (tf.get(t) ?? 0) + 1);
@@ -124,8 +129,8 @@ export class HybridRetriever {
   private readonly embedder: Embedder;
   private vectors: Float32Array[] | null = null;
 
-  constructor(notes: Note[], embedder: Embedder) {
-    this.bm25 = new Bm25Retriever(notes);
+  constructor(notes: Note[], embedder: Embedder, skip: (c: Chunk) => boolean = () => false) {
+    this.bm25 = new Bm25Retriever(notes, skip);
     this.embedder = embedder;
   }
 
