@@ -6,6 +6,8 @@
 <title>NOAI+</title>
 <meta name="description" content="A personal AI that answers questions about your life without the model ever seeing it. Your vault stays in this browser.">
 <link rel="icon" href="./brand/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#F25C05">
 <style>
   @font-face {
     font-family: 'Tenor Sans';
@@ -173,6 +175,27 @@
   .notes li.rem .when { font: 400 11.5px var(--font); padding: 3px 8px; border-radius: 99px; background: var(--ink); color: var(--glass-inset); flex-shrink: 0; }
   .stamp { font-weight: 600; letter-spacing: .04em; margin-right: 8px; }
   .fell { font-weight: 600; }
+  /* The preview: what would leave, as redacted, before it does. */
+  .preview { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: 14px; background: var(--sub); border: 1px solid var(--sub-edge); }
+  .pvlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .pvlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--answer); border: 1px solid var(--sub-edge); }
+  .pvlist li.out { opacity: .55; }
+  .pvlist .src { font: 400 12.5px var(--font); color: var(--ink2); min-width: 0; overflow-wrap: anywhere; }
+  .pvlist .src b { font-weight: 400; color: var(--ink); }
+  .pvlist .src code { font-size: 11px; color: var(--ink3); }
+  .pvtoggles { display: flex; gap: 14px; align-items: center; font: 400 12.5px var(--font); color: var(--ink); white-space: nowrap; }
+  .pvtoggles label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .pvtoggles input { accent-color: var(--ink); width: 15px; height: 15px; margin: 0; }
+  .pvlist pre, .pvq pre { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--pre); border: 1px solid var(--pre-edge); white-space: pre-wrap; word-break: break-word; font-size: 12.5px; line-height: 1.6; color: var(--pre-ink); }
+  .pvlist li.out pre { display: none; }
+  .pvq { display: flex; flex-direction: column; gap: 6px; }
+  .pvq .lbl { font-size: 11.5px; }
+  .pvlist .empty { color: var(--ink2); font-size: 13.5px; padding: 4px 0; }
+  .denylist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .denylist li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 6px 0 14px; border-radius: 12px; background: var(--sub); border: 1px solid var(--sub-edge); font-size: 13px; min-width: 0; }
+  .denylist li .t { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .denylist li.none { color: var(--ink2); }
+  .sharewait { padding: 12px 16px; border-radius: 12px; background: var(--kept); color: var(--kept-ink); font: 400 13.5px var(--font); }
 
   main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 520px); gap: 20px; align-items: start; }
   .col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
@@ -447,6 +470,7 @@
         </div>
         <p class="dim tabnum" id="lockhint" aria-live="polite">Checking this browser for a vault...</p>
         <p class="dim" id="lockerr" role="alert"></p>
+        <div class="sharewait hidden" id="sharewait"></div>
         <p class="note">Everything on this side runs in your browser. Your vault is sealed with AES-256-GCM and kept in this browser's storage, on this device. The only thing that ever leaves is what the receipt tape shows.</p>
       </section>
 
@@ -460,6 +484,13 @@
             <button class="primary" id="ask">Ask</button>
           </div>
           <div class="skills" id="skills" role="group" aria-label="Skills"></div>
+          <div class="preview hidden" id="preview" role="region" aria-label="What would leave this device">
+            <div class="head"><h3 class="lbl">Before it leaves</h3><span class="aside" id="pvtotals"></span></div>
+            <p class="dim">These redacted passages and your question are all that would leave. Untick Send to leave a passage out this time. Tick Never and it stays on this device for every question from now on.</p>
+            <ul class="pvlist" id="pvlist"></ul>
+            <div class="pvq"><span class="lbl">Question</span><pre id="pvq"></pre></div>
+            <div class="row"><button class="primary" id="pvsend">Send</button><button class="ghost" id="pvcancel">Cancel</button><span class="stats" id="pvhint"></span></div>
+          </div>
           <div class="answer" id="answer" aria-live="polite"><span class="dim">Ranking and redaction happen in this tab. Only the smallest set of relevant, redacted passages goes to NVIDIA Nemotron 3.5 Super on Nebius Token Factory, and every call gets a signed receipt.</span></div>
           <p class="stats" id="stats" aria-live="polite"></p>
         </section>
@@ -497,6 +528,15 @@
                 <p class="stats" id="impstat" aria-live="polite"></p>
               </div>
             </details>
+            <details><summary>Never sent</summary>
+              <div class="stack">
+                <p class="dim">Passages, notes and sources on this list are never retrieved, previewed or sent, whatever the question. Never in the preview, and "never send" on a note, add to it. Kept in this browser, next to the vault.</p>
+                <ul class="denylist" id="denylist"></ul>
+                <label class="flabel" for="denykey">Add a note title, a note id or a passage id</label>
+                <div class="row"><input class="plain" id="denykey" placeholder="Health" style="flex:1 1 200px;width:auto"><button class="ghost" id="denyadd" type="button">Never send</button></div>
+                <p class="stats" id="denystat" aria-live="polite"></p>
+              </div>
+            </details>
             <details><summary>Start over</summary>
               <p class="dim">Deletes the vault, the receipts and the chain from this browser. There is no copy anywhere else, so this cannot be undone.</p>
               <div class="row" style="margin-top:10px"><button class="ghost danger" id="wipe">Delete everything in this browser</button></div>
@@ -523,5 +563,6 @@
 </div>
 <script type="module" src="./theme.js"></script>
 <script type="module" src="./app.js"></script>
+<script type="module" src="./pwa.js"></script>
 </body>
 </html>

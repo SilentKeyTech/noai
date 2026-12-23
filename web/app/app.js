@@ -3,6 +3,7 @@ import { checkIn, respond } from './lib/agent.js';
 import { CHECKIN_KIND, routines, whenSaid } from './lib/core/checkins.js';
 import { SKILLS } from './lib/core/skills.js';
 import { loadEmbedder } from './lib/embedder.js';
+import { allow, deny, denyPassages, describeDeny, readDenyList } from './lib/denylist.js';
 import { GateRefused } from './lib/gate.js';
 import { exportFiles, readLedger, readReceipts, verifyLedger } from './lib/ledger.js';
 import { idbStore } from './lib/store.js';
@@ -82,12 +83,58 @@ async function refresh() {
     const item = (n) => {
       if (n.kind === 'reminder') return `<li class="rem"><span class="when">${esc(n.title)}</span><span>${esc(n.body)}</span><span class="seal">sealed</span><button class="forget" data-id="${esc(n.id)}" aria-label="Forget this reminder">forget</button></li>`;
       const label = n.kind === 'memory' ? n.body : n.title;
-      return `<li>${n.kind === 'memory' ? '<span class="tag">memory</span>' : ''}<span>${esc(label)}</span><span class="seal">sealed</span><button class="forget" data-id="${esc(n.id)}" aria-label="Forget ${esc(n.kind === 'memory' ? 'this memory' : n.title)}">forget</button></li>`;
+      return `<li>${n.kind === 'memory' ? '<span class="tag">memory</span>' : ''}<span>${esc(label)}</span><span class="seal">sealed</span><button class="forget" data-never="${esc(n.id)}" aria-label="Never send ${esc(n.kind === 'memory' ? 'this memory' : n.title)}" title="Keep this on the device: never retrieve it, never send it">never send</button><button class="forget" data-id="${esc(n.id)}" aria-label="Forget ${esc(n.kind === 'memory' ? 'this memory' : n.title)}">forget</button></li>`;
     };
     $('notes').innerHTML = [...reminders, ...rest].map(item).join('') || '<li class="empty">Empty. Load the demo notes or add your own.</li>';
+    await drawDeny(notes);
   }
   drawMeta();
   await drawTape();
+  await takeShare();
+}
+
+/** The deny list as the owner reads it, titles from the open vault, each with a way back. */
+async function drawDeny(notes) {
+  const lines = describeDeny(vault, await readDenyList(store), notes);
+  const what = (l) => (l.kind === 'source' ? `every note titled ${l.title ? `"${esc(l.title)}"` : '(a title no note carries now)'}` : l.kind === 'note' ? `note ${l.title ? `"${esc(l.title)}"` : esc(l.value)}` : `passage ${esc(l.value)}${l.title ? ` of "${esc(l.title)}"` : ''}`);
+  $('denylist').innerHTML = lines.map((l) => `<li><span class="tag">${l.kind}</span><span class="t">${what(l)}</span><button class="forget" data-allow="${esc(l.undo)}" aria-label="Allow again">allow</button></li>`).join('')
+    || '<li class="none">Nothing on the list. Everything in the vault may be retrieved, and shown to you first.</li>';
+}
+
+/**
+ * Something shared in from another app (share.html put it in the store). With
+ * the vault locked it waits; unlocked, it becomes a question, which goes
+ * through the preview like any other, or notes, which are sealed and send
+ * nothing. The pending item is removed first, so it is handled once.
+ */
+async function takeShare() {
+  const pending = await store.get('share.pending');
+  $('sharewait').classList.toggle('hidden', !pending || !!vault);
+  if (!pending) return;
+  if (!vault) {
+    $('sharewait').textContent = 'Something you shared is waiting. Unlock the vault and it continues, through the same preview. Nothing has left this device.';
+    return;
+  }
+  await store.del('share.pending');
+  const text = [pending.title, pending.text, pending.url].filter(Boolean).join(' ').trim();
+  if (pending.mode === 'ask' && text) {
+    $('q').value = text;
+    $('ask').click();
+    return;
+  }
+  const lines = [];
+  if (text) {
+    const title = (pending.title || pending.text || pending.url || 'Shared').split('\n')[0].trim().slice(0, 80);
+    const body = [pending.text, pending.url].filter(Boolean).join('\n').trim() || pending.title;
+    await addNote(vault, title, body);
+    lines.push(`${esc(title)}: sealed as a note.`);
+  }
+  lines.push(...(await importFiles((pending.files ?? []).map((f) => ({ name: f.name, bytes: f.bytes, type: f.type })))));
+  $('answer').className = 'answer';
+  $('answer').innerHTML = `<div class="kept">Shared in and kept in your vault.<br>${lines.join('<br>')}</div>`;
+  $('stats').innerHTML = '<b>0 bytes sent.</b> Keeping what was shared seals it on this device and never calls the model.';
+  pal.set('kept');
+  await refresh();
 }
 
 // The highest receipt already on screen, so only a receipt that just arrived rises in.
@@ -122,10 +169,11 @@ async function drawTape() {
     const broken = !v.valid && v.brokenAt === e.seq;
     const n = (r.sources ?? []).length;
     const outcome = r.outcome ? `<span class="chip">${r.outcome === 'timeout' ? 'no answer in time' : 'no answer'}</span>` : '';
+    const dropped = r.dropped ? `<span class="chip">${r.dropped} dropped at the preview</span>` : '';
     const fresh = seenBefore !== null && e.seq > seenBefore;
     cards.push(`<div class="link${broken ? ' broken' : ''}${fresh ? ' new' : ''}"><div class="rail"></div><div class="card${broken ? ' broken' : ''}">
       <div class="top"><b>#${e.seq}</b><span>${esc(new Date(e.at).toLocaleTimeString())}</span><span class="model">${esc(e.model.split('/').pop())}</span><span class="out">${e.payloadBytes} bytes out</span></div>
-      <div class="chips"><span class="chip">${n} passage${n === 1 ? '' : 's'}</span>${reds || '<span class="chip">no redactions needed</span>'}${outcome}${r.usage ? `<span class="chip">${r.usage.promptTokens} in / ${r.usage.completionTokens} out tokens</span>` : ''}</div>
+      <div class="chips"><span class="chip">${n} passage${n === 1 ? '' : 's'}</span>${reds || '<span class="chip">no redactions needed</span>'}${outcome}${dropped}${r.usage ? `<span class="chip">${r.usage.promptTokens} in / ${r.usage.completionTokens} out tokens</span>` : ''}</div>
       ${disclosed ? `<details><summary>Exactly what the model saw</summary><pre>${withPlaceholders(disclosed)}</pre><p class="hash">payload sha256 ${esc(e.payloadHash)}<br>entry ${esc(e.entryHash)}<br>prev ${esc(e.prev)}</p></details>` : ''}
       <p class="hash"><span title="${esc(e.payloadHash)}">sha256 ${esc(short(e.payloadHash))}</span> · <span title="${esc(e.entryHash)}">entry ${esc(short(e.entryHash))}</span></p>
     </div></div>`);
@@ -171,7 +219,7 @@ $('ask').onclick = async () => {
   $('stats').textContent = '';
   try {
     await embedderReady;
-    const r = await respond(vault, cfg, q, { embedder });
+    const r = await respond(vault, cfg, q, { embedder, preview: showPreview });
     if (r.kind === 'checkin') {
       $('answer').innerHTML = `<div class="kept">Checked in: ${esc(r.note.title === 'me' ? 'you' : r.note.title)} ${esc(r.note.body)}, ${esc(whenSaid(new Date(r.note.addedAt), new Date()))}.</div>`;
       $('stats').innerHTML = '<b>0 bytes sent.</b> A check-in is sealed on this device with its time, and never calls the model.';
@@ -191,7 +239,9 @@ $('ask').onclick = async () => {
       const kept = [...r.remembered.map((m) => `Kept in your vault: ${esc(m.body)}`), ...r.reminders.map((m) => `Reminder set for ${esc(m.title)}: ${esc(m.body)}`)];
       $('answer').innerHTML = esc(r.answer).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') + kept.map((k) => `<div class="kept">${k}</div>`).join('');
       const who = r.fellBack ? ' · <span class="fell">answered by Nemotron Lightning, because Nemotron Super did not answer</span>' : '';
-      $('stats').innerHTML = `${r.used} passage${r.used === 1 ? '' : 's'} disclosed · chosen by ${r.retriever === 'hybrid' ? 'BM25 + on-device embeddings' : 'BM25'}${r.skill ? ` · skill: ${esc(SKILLS[r.skill].label.toLowerCase())}` : ''} · receipt #${r.entry.seq} · ${r.ms} ms round trip${who}`;
+      const dropped = r.signed?.receipt?.dropped ? ` · ${r.signed.receipt.dropped} dropped at the preview` : '';
+      const denied = r.denied ? ` · ${r.denied} kept out by the never-sent list` : '';
+      $('stats').innerHTML = `${r.used} passage${r.used === 1 ? '' : 's'} disclosed${dropped}${denied} · chosen by ${r.retriever === 'hybrid' ? 'BM25 + on-device embeddings' : 'BM25'}${r.skill ? ` · skill: ${esc(SKILLS[r.skill].label.toLowerCase())}` : ''} · receipt #${r.entry.seq} · ${r.ms} ms round trip${who}`;
     }
     if (spoken) {
       $('stats').innerHTML += ` · <span class="voice">${esc(spoken)}</span>`;
@@ -199,14 +249,82 @@ $('ask').onclick = async () => {
       if (!sayAloud(said.replace(/\*\*/g, '').replace(/\[P\d+\]/g, ''))) $('stats').innerHTML += ' · <span class="voice">no on-device voice in this browser, so the answer is not read aloud</span>';
     }
   } catch (e) {
-    pal.set('oops');
-    $('answer').className = 'answer err';
-    $('answer').textContent = e instanceof GateRefused ? e.message : `Not answered: ${e.message}`;
+    if (e instanceof GateRefused && /preview/.test(e.message)) {
+      // The owner said no. Not an error: the gate did what it is for.
+      pal.set('idle');
+      $('answer').className = 'answer';
+      $('answer').innerHTML = '<span class="dim">Cancelled at the preview. Nothing left this device, and there is no receipt because there was nothing to receipt.</span>';
+      $('stats').innerHTML = '<b>0 bytes sent.</b>';
+    } else {
+      pal.set('oops');
+      $('answer').className = 'answer err';
+      $('answer').textContent = e instanceof GateRefused ? e.message : `Not answered: ${e.message}`;
+    }
   }
   $('ask').disabled = false;
   spoken = '';
   await refresh();
 };
+
+/**
+ * The preview step. Draws what the gate is about to send, as redacted, and
+ * waits for Send or Cancel. Unticking Send leaves a passage out this time;
+ * ticking Never also writes it to the deny list, so it is never retrieved
+ * again. Returns the gate's decision; the gate itself does the dropping.
+ */
+function showPreview(p) {
+  const box = $('preview');
+  const kinds = (k) => Object.entries(k).map(([kind, n]) => `${esc(kind)} ${n}`).join(', ');
+  const hid = Object.values(p.totals.redactions).reduce((a, b) => a + b, 0);
+  $('pvtotals').textContent = `${p.totals.passages} passage${p.totals.passages === 1 ? '' : 's'} · ${hid ? `${hid} detail${hid === 1 ? '' : 's'} hidden: ${kinds(p.totals.redactions)}` : 'nothing to hide'} · ${p.totals.bytes} bytes`;
+  $('pvlist').innerHTML = p.passages.map((x, i) => `<li data-id="${esc(x.id)}">
+      <div class="src">[P${i + 1}] <b>${esc(x.source)}</b> <code>${esc(x.id)}</code> · hidden: ${kinds(x.kinds) || 'nothing'}</div>
+      <div class="pvtoggles"><label><input type="checkbox" class="pvkeep" checked> Send</label><label><input type="checkbox" class="pvnever"> Never</label></div>
+      <pre>${withPlaceholders(x.redactedText)}</pre>
+    </li>`).join('') || '<li class="empty">No passage matched. Only the question would leave.</li>';
+  $('pvq').innerHTML = withPlaceholders(p.question);
+  $('pvhint').textContent = '';
+  box.classList.remove('hidden');
+  $('answer').innerHTML = '<span class="dim">Waiting for you. Check what would leave, then Send or Cancel.</span>';
+  pal.set('listen');
+  box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  return new Promise((resolve) => {
+    const items = () => [...$('pvlist').querySelectorAll('li[data-id]')];
+    const sync = () => {
+      let out = 0;
+      for (const li of items()) {
+        const keep = li.querySelector('.pvkeep');
+        const never = li.querySelector('.pvnever');
+        if (never.checked) keep.checked = false;
+        keep.disabled = never.checked;
+        li.classList.toggle('out', !keep.checked);
+        if (!keep.checked) out++;
+      }
+      $('pvhint').textContent = out ? `${out} passage${out === 1 ? '' : 's'} will not be sent.` : '';
+    };
+    $('pvlist').onchange = sync;
+    const done = () => {
+      box.classList.add('hidden');
+      $('pvlist').onchange = $('pvsend').onclick = $('pvcancel').onclick = null;
+      pal.set('think');
+    };
+    $('pvcancel').onclick = () => {
+      done();
+      resolve(false);
+    };
+    $('pvsend').onclick = async () => {
+      const drop = [];
+      const never = [];
+      for (const li of items()) {
+        if (li.querySelector('.pvnever').checked) never.push(li.dataset.id);
+        if (!li.querySelector('.pvkeep').checked) drop.push(li.dataset.id);
+      }
+      if (never.length) await denyPassages(store, never);
+      done();
+      resolve({ send: true, drop });
+    };
+  });
+}
 $('q').onkeydown = (e) => { if (e.key === 'Enter') $('ask').click(); };
 $('q').oninput = () => { if (vault && pal.state !== 'think') pal.set($('q').value ? 'listen' : 'idle', $('q').value ? 'listen' : null); };
 $('callmesave').onclick = async () => {
@@ -299,16 +417,14 @@ $('add').onclick = async () => {
   await refresh();
 };
 $('impbtn').onclick = () => $('imp').click();
-$('imp').onchange = async () => {
-  const files = [...$('imp').files];
-  $('imp').value = '';
-  if (files.length === 0) return;
+/** Files from the picker or from a share, each { name, bytes } (bytes a Uint8Array), read and sealed in this tab. Returns one line per file. */
+async function importFiles(files) {
   const lines = [];
   for (const f of files) {
     try {
-      const parsed = /\.pdf$/i.test(f.name)
-        ? parsePdfText(await (await import('./lib/pdf.js')).pdfPages(new Uint8Array(await f.arrayBuffer())), f.name)
-        : ingestText(await f.text(), f.name);
+      const parsed = /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
+        ? parsePdfText(await (await import('./lib/pdf.js')).pdfPages(f.bytes), f.name)
+        : ingestText(new TextDecoder().decode(f.bytes), f.name);
       const fresh = newOnly(parsed.notes, await readNotes(vault));
       for (const d of fresh) await addNote(vault, d.title, d.body);
       const dup = parsed.notes.length - fresh.length;
@@ -317,6 +433,15 @@ $('imp').onchange = async () => {
       lines.push(`${esc(f.name)}: not imported. ${esc(e.message)}`);
     }
   }
+  return lines;
+}
+$('imp').onchange = async () => {
+  const files = [...$('imp').files];
+  $('imp').value = '';
+  if (files.length === 0) return;
+  const read = [];
+  for (const f of files) read.push({ name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) });
+  const lines = await importFiles(read);
   $('impstat').innerHTML = `${lines.join('<br>')}<br>Nothing was sent.`;
   await refresh();
 };
@@ -347,9 +472,37 @@ $('cilist').onclick = async (e) => {
   await refresh();
 };
 $('notes').onclick = async (e) => {
+  const never = e.target.closest('[data-never]');
+  if (never) {
+    await deny(vault, await readNotes(vault), `note:${never.dataset.never}`);
+    $('denystat').textContent = 'Added. That note stays on this device.';
+    await refresh();
+    return;
+  }
   const b = e.target.closest('.forget');
   if (!b || !confirm('Delete this sealed entry from the vault? This cannot be undone.')) return;
   await forgetNote(vault, b.dataset.id);
+  await refresh();
+};
+$('denyadd').onclick = async () => {
+  const key = $('denykey').value.trim();
+  if (!vault || !key) return;
+  try {
+    const r = await deny(vault, await readNotes(vault), key);
+    const name = r.kind === 'source' ? `every note titled "${r.value}"` : `${r.kind} ${r.value}`;
+    $('denystat').textContent = r.changed ? `Denied: ${name}.${r.known ? '' : ' Nothing in the vault matches it yet; the entry waits for it.'}` : `${name} was already on the list.`;
+    $('denykey').value = '';
+  } catch (e) {
+    $('denystat').textContent = e.message;
+  }
+  await refresh();
+};
+$('denykey').onkeydown = (e) => { if (e.key === 'Enter') $('denyadd').click(); };
+$('denylist').onclick = async (e) => {
+  const b = e.target.closest('[data-allow]');
+  if (!b || !vault) return;
+  await allow(vault, await readNotes(vault), b.dataset.allow);
+  $('denystat').textContent = 'Allowed again.';
   await refresh();
 };
 $('lockbtn').onclick = async () => { closeVault(vault); vault = null; pal.setName(''); pal.set('sleep'); await refresh(); };
@@ -359,7 +512,7 @@ $('wipe').onclick = async () => {
   vault = null;
   pal.setName('');
   pal.set('sleep');
-  for (const k of ['vault', 'ledger', 'receipts', 'ledger.before-tamper', 'receipts.before-tamper']) await store.del(k);
+  for (const k of ['vault', 'ledger', 'receipts', 'ledger.before-tamper', 'receipts.before-tamper', 'deny', 'share.pending']) await store.del(k);
   await refresh();
 };
 
