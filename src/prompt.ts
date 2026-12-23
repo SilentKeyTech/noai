@@ -32,11 +32,21 @@ export function stripThinking(text: string): string {
  * disclosed prompt. `known` holds names to always hide and other names for
  * them, usually everything the vault says about people (src/people.ts).
  */
-export function prepareDisclosure(question: string, chunks: Chunk[], known: RedactOptions = {}): { disclosed: string; counts: Record<string, number>; map: Map<string, string> } {
+export interface Prepared {
+  disclosed: string;
+  counts: Record<string, number>;
+  map: Map<string, string>;
+  /** the question as redacted, for a preview */
+  question: string;
+  /** each passage as redacted, in the order of `chunks`, for a preview */
+  passages: { title: string; text: string }[];
+}
+
+export function prepareDisclosure(question: string, chunks: Chunk[], known: RedactOptions = {}): Prepared {
   const red = redactAll([question, ...chunks.flatMap((c) => [c.title, c.text])], known);
   const [q = '', ...rest] = red.texts;
   const passages = chunks.map((_, i) => ({ title: rest[i * 2] ?? '', text: rest[i * 2 + 1] ?? '' }));
-  return { disclosed: buildPrompt(q, passages), counts: red.counts, map: red.map };
+  return { disclosed: buildPrompt(q, passages), counts: red.counts, map: red.map, question: q, passages };
 }
 
 /** The exact request body. Its SHA-256 is what the receipt attests to. */

@@ -104,6 +104,8 @@ export interface DisclosureReceipt {
   client?: string;
   /** set by the company gateway when its main upstream failed and this receipt is the fallback's answer */
   fellBack?: true;
+  /** how many retrieved passages the owner removed at the preview before anything left; a count only, never their text */
+  dropped?: number;
 }
 
 export interface SignedDisclosure {

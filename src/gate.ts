@@ -4,6 +4,7 @@
  *
  * Every outbound call passes through here in this order:
  *   1. redact   on device, values replaced with placeholders
+ *   1b. preview the owner may see the redacted text and refuse or drop passages
  *   2. budget   refuse anything larger than the configured ceiling
  *   3. hash     sha256 of the exact bytes about to leave
  *   4. send     to NVIDIA Nemotron on Nebius Token Factory
@@ -123,6 +124,57 @@ export interface GateResult {
 }
 
 export class GateRefused extends Error {}
+
+// ---------------------------------------------------------------------------
+// The preview. Before any byte leaves, the owner may be shown exactly what
+// would, as redacted, and say no, or take passages out. Nothing here sends.
+// ---------------------------------------------------------------------------
+
+/** One passage as it would leave: redacted, with what was hidden in it counted by kind. Never the original text. */
+export interface PreviewPassage {
+  /** noteId:index, the id `noai deny` and the deny list use */
+  id: string;
+  /** the note title, as redacted */
+  source: string;
+  redactedText: string;
+  /** distinct values hidden in this passage, by kind: { PHONE: 1, PERSON: 2 } */
+  kinds: Record<string, number>;
+}
+
+export interface Preview {
+  passages: PreviewPassage[];
+  /** the question as redacted */
+  question: string;
+  /** the whole prompt as it would leave, question and passages */
+  prompt: string;
+  totals: {
+    passages: number;
+    /** distinct values hidden across the whole prompt, by kind */
+    redactions: Record<string, number>;
+    /** the prompt's size as redacted; the request body that carries it is a little larger */
+    bytes: number;
+  };
+}
+
+/** true or { send: true } sends; false or { send: false } refuses; `drop` names passages to leave out before sending. */
+export type PreviewDecision = boolean | { send: boolean; drop?: string[] };
+
+export interface DiscloseOptions {
+  /** Shown what would leave, the owner decides. Absent, the gate sends as it always has. */
+  preview?: (p: Preview) => Promise<PreviewDecision> | PreviewDecision;
+}
+
+/** Which kinds of value were hidden in one redacted text, counting each placeholder once. */
+export function kindsIn(redacted: string): Record<string, number> {
+  const seen = new Set<string>();
+  for (const m of redacted.matchAll(/\[([A-Z]+)_\d+\]/g)) seen.add(m[0]);
+  const out: Record<string, number> = {};
+  for (const ph of seen) {
+    const kind = ph.slice(1, ph.indexOf('_'));
+    out[kind] = (out[kind] ?? 0) + 1;
+  }
+  return out;
+}
 
 /** A model call that failed after the bytes left. Worth one retry on the fallback model. */
 class Unanswered extends Error {
@@ -701,6 +753,7 @@ export async function disclose(
   transport: Transport = httpTransport,
   /** names to always hide and other names for them, found in the vault on the device */
   known: RedactOptions = {},
+  opts: DiscloseOptions = {},
 ): Promise<GateResult> {
   const started = Date.now();
   if (!cfg.apiKey) throw new GateRefused('NEBIUS_API_KEY is not set. Nothing was sent.');
@@ -713,7 +766,32 @@ export async function disclose(
     chunks = chunks.map((c) => ({ ...c, text: redactSecrets(c.text, secrets).text }));
     for (const s of secrets) scrub(s.value);
   }
-  const red = prepareDisclosure(question, chunks, known);
+  let red = prepareDisclosure(question, chunks, known);
+
+  // 1b. preview. The owner sees the redacted text and may refuse or take
+  // passages out. What is left is redacted again as a whole, so the prompt
+  // that leaves is built only from what they approved. Nothing has been sent.
+  let dropped = 0;
+  if (opts.preview) {
+    const preview: Preview = {
+      passages: chunks.map((c, i) => ({ id: `${c.noteId}:${String(c.index)}`, source: red.passages[i]?.title ?? '', redactedText: red.passages[i]?.text ?? '', kinds: kindsIn(`${red.passages[i]?.title ?? ''} ${red.passages[i]?.text ?? ''}`) })),
+      question: red.question,
+      prompt: red.disclosed,
+      totals: { passages: chunks.length, redactions: red.counts, bytes: Buffer.byteLength(red.disclosed, 'utf8') },
+    };
+    const decision = await opts.preview(preview);
+    const send = typeof decision === 'boolean' ? decision : decision.send;
+    if (!send) throw new GateRefused('Refused at the preview. Nothing was sent.');
+    const drop = new Set(typeof decision === 'boolean' ? [] : decision.drop ?? []);
+    if (drop.size) {
+      const kept = chunks.filter((c) => !drop.has(`${c.noteId}:${String(c.index)}`));
+      dropped = chunks.length - kept.length;
+      if (dropped) {
+        chunks = kept;
+        red = prepareDisclosure(question, chunks, known);
+      }
+    }
+  }
   const disclosed = red.disclosed;
   const completionsUrl = (base: string) => `${base.replace(/\/$/, '')}/chat/completions`;
   const url = completionsUrl(cfg.baseUrl);
@@ -743,6 +821,7 @@ export async function disclose(
       usage,
       signer: v.data.device.publicKey,
       ...(outcome ? { outcome } : {}),
+      ...(dropped ? { dropped } : {}),
     };
     const pk = unwrapPrivateKey(v);
     const signed = signDisclosure(receipt, pk);
