@@ -9,15 +9,16 @@
  *   npm run build:extension
  *   then chrome://extensions → Developer mode → Load unpacked → the extension folder
  */
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
 import ts from 'typescript';
 
 const root = new URL('../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const ext = join(root, 'extension');
 const lib = join(ext, 'lib');
-/** the shared modules the extension needs from src/: what redact.ts imports, and nothing that touches Node */
-const SHARED = ['names', 'redact'];
+const vendor = join(ext, 'vendor');
+/** the shared modules the extension needs from src/: what redact.ts imports, the PDF line layout, and nothing that touches Node */
+const SHARED = ['names', 'redact', 'ingest'];
 
 async function transpile(from: string, to: string): Promise<void> {
   const src = await readFile(from, 'utf8');
@@ -39,4 +40,12 @@ for (const f of await readdir(join(ext, 'src'), { recursive: true })) {
   count++;
 }
 console.log(`extension  ${String(count)} modules`);
+
+// pdf.js reads attached PDFs in the tab. Only the reader and its worker module, with the licence; no viewer, fonts or canvas.
+await rm(vendor, { recursive: true, force: true });
+await mkdir(join(vendor, 'pdfjs'), { recursive: true });
+for (const f of ['build/pdf.min.mjs', 'build/pdf.worker.min.mjs', 'LICENSE']) {
+  await cp(join(root, 'node_modules', 'pdfjs-dist', f), join(vendor, 'pdfjs', basename(f)));
+}
+console.log('vendor     pdfjs');
 console.log(`Built ${ext}`);
