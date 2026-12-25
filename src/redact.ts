@@ -71,6 +71,8 @@ import {
   isLowerAlFamily,
   isLowerName,
   isLowerUnknown,
+  isSpelledFamily,
+  isSpelledGiven,
   CUSTOMER_ARABIC,
   isArabicWord,
   isBorrowed,
@@ -615,13 +617,19 @@ function tokenize(text: string, known: Set<string>): Token[] {
         while (/[\u064B-\u065F\u0670\u0640]/.test(text[cs] ?? '')) cs += 1;
       }
     }
+    // لـكريستينا, بـحساب: a prefix drawn out with a tatweel says itself that it is one.
+    const drawn = ar && cs === m.index ? /^[وبلفك]\u0640+(?=[\u0621-\u064A]{2})/.exec(raw) : null;
+    if (drawn) {
+      cs += drawn[0].length;
+      n = normToken(raw.slice(drawn[0].length));
+    }
     out.push({ cs, e: m.index + raw.length, n, cap: !ar && /^\p{Lu}/u.test(raw), upper: !ar && raw.length > 1 && raw === raw.toUpperCase(), ar });
   }
   return out;
 }
 
 const isGiven = (t: Token): boolean =>
-  t.ar ? GIVEN_ARABIC.has(t.n) : GIVEN_LATIN.has(t.n) || GIVEN_LATIN.has(t.n.replace(/['-]/g, '')) || ((t.cap || (t.n.length >= 5 && isLowerUnknown(t.n))) && !isStop(t) && !PLACE_AL.has(t.n) && isWorldGiven(t.n));
+  t.ar ? GIVEN_ARABIC.has(t.n) : GIVEN_LATIN.has(t.n) || GIVEN_LATIN.has(t.n.replace(/['-]/g, '')) || ((t.cap || (t.n.length >= 5 && isLowerUnknown(t.n))) && !isStop(t) && !PLACE_AL.has(t.n) && isWorldGiven(t.n)) || (t.cap && !isStop(t) && isSpelledGiven(t.n));
 /**
  * A capitalised word that is no everyday English word, place or brand. One of
  * these may be anything (Tadawul, Kubernetes); two in a row (Karthik Subramanian)
@@ -644,7 +652,7 @@ const isStop = (t: Token): boolean => (t.ar ? STOP_ARABIC.has(t.n) : STOP_LATIN.
 const nameable = (t: Token): boolean => !isStop(t) && (t.ar ? t.n.length >= 2 : t.cap);
 
 /** A family name on the list, in either script. */
-const isFamily = (t: Token): boolean => (t.ar ? FAMILY_ARABIC.has(t.n) : t.cap && !isStop(t) && (FAMILY_LATIN.has(t.n) || isWorldFamily(t.n)));
+const isFamily = (t: Token): boolean => (t.ar ? FAMILY_ARABIC.has(t.n) : t.cap && !isStop(t) && (FAMILY_LATIN.has(t.n) || isWorldFamily(t.n) || isSpelledFamily(t.n)));
 /** A family name, or an Arabic word in the shape of one: ال...ي (المورقي) that is not an everyday adjective. */
 const familyShape = (t: Token): boolean => isFamily(t) || articled(t) || (t.ar && t.n.length >= 6 && t.n.startsWith('ال') && t.n.endsWith('ي') && !NOT_FAMILY_ARABIC.has(t.n));
 

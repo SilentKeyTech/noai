@@ -11,6 +11,8 @@
  */
 import { ARABIC_WORDS_RAW, ENGLISH, PLACES_AND_BRANDS, WORLD_FAMILY, WORLD_GIVEN, WORLD_GIVEN_ARABIC_RAW, WORLD_MAYBE, WORLD_MAYBE_ARABIC_RAW } from './names-world.ts';
 import { MORE_FAMILY, MORE_FAMILY_AFTER, MORE_GIVEN, MORE_GIVEN_FOREIGN, MORE_GIVEN_LATIN, MORE_MAYBE, MORE_MAYBE_LATIN } from './names-more.ts';
+import { ARAB_FAMILY, ARAB_GIVEN } from './names-arab.ts';
+import { ArabicLexicon } from './name-engine.ts';
 
 /**
  * Characters that take no space on screen: the zero width space, joiner and
@@ -344,13 +346,39 @@ export const WEAK_ALONE_ARABIC = words('مؤمن مبارك غاليه سليم 
  * the lists leave out every word of a large English dictionary.
  */
 export const isLowerName = (n: string): boolean =>
-  n.length >= 3 && !isEnglish(n) && !STOP_LATIN.has(n) && (WORLD_GIVEN.has(n) || WORLD_FAMILY.has(n) || GIVEN_LATIN.has(n) || FAMILY_LATIN.has(n));
+  n.length >= 3 && !isEnglish(n) && !STOP_LATIN.has(n) && (WORLD_GIVEN.has(n) || WORLD_FAMILY.has(n) || GIVEN_LATIN.has(n) || FAMILY_LATIN.has(n) || isSpelledGiven(n) || isSpelledFamily(n));
 /** A family name with the article written on, in lower case: al-ruwaili, albishi. */
 export const isLowerAlFamily = (n: string): boolean =>
   /^al-\p{L}{3,}$/u.test(n) ? !PLACE_AL.has(n.slice(3)) : /^al[a-z]{4,}[iy]$/.test(n) && !isEnglish(n) && !/(?:ly|ity|ogy|omy|ary)$/.test(n) && !PLACES_AND_BRANDS.has(n);
 WORLD_GIVEN.delete('ramadan');
 WORLD_FAMILY.delete('ramadan');
 WORLD_MAYBE.delete('ramadan');
+
+// ---------------------------------------------------------------- Arab names in Latin letters
+
+for (const n of words(ARAB_GIVEN)) if (!isEverydayArabic(n) && !isArabicWord(n) && !WORLD_MAYBE_ARABIC.has(n)) GIVEN_ARABIC.add(n);
+  else if (!GIVEN_ARABIC.has(n)) WORLD_MAYBE_ARABIC.add(n);
+for (const n of words(ARAB_FAMILY)) if (n.length >= 3 && !JOIN_ARABIC.has(n) && !FAMILY_ARABIC.has(n) && !STOP_ARABIC.has(n)) FAMILY_AFTER_ARABIC.add(n);
+/** Arabic only: a name with its own spelling family is kept under a Latin key, so its Arabic forms are added back. */
+const arabicOnly = (...lists: Iterable<string>[]): string[] => [...lists.flatMap((l) => [...l]), ...SPELLING.keys()].filter((n) => /^[\u0621-\u064A]/.test(n));
+let spelledGiven: ArabicLexicon | undefined;
+let spelledFamily: ArabicLexicon | undefined;
+/** Latin words that spell an Arabic name and are something else: months, prayers, payment systems, government services, food. */
+const NOT_SPELLED = words(`
+safar rajab shaaban shaban shawwal muharram rabi rabie jumada jumadah dhul hijjah qadah ramadhan ramadan eid adha fitr hijri salah salat salam fajr dhuhr asr maghrib isha jumuah friday mosque masjid sunnah hadith quran koran
+mada sadad saddad nafath nafaz absher sanad tawakkalna najiz qiwa musaned balady ejar sakani tadawul tamara tabby fatoora fatoorah etimad maroof mudad gosi zakat sharia shariah murabaha mudaraba musharaka ijara tawarruq sukuk takaful wakala
+salam saudi sama samba bahri nahdi jarir jahez hunger careem mrsool noon panda danube lulu tamimi othaim almarai nadec sabic maaden acwa neom qiddiya diriyah alula amaala roshn mukaab najd hijaz hejaz asir jazan najran hail tabuk
+kabsa mandi shawarma hummus falafel tahini labneh dates oud bukhoor majlis abaya thobe shemagh souq souk bazaar mall corniche
+`);
+/** A capitalised Latin word that is not known to be anything but a name, long enough to judge. */
+const couldBeSpelled = (n: string): boolean => {
+  const bare = n.replace(/^(?:al|el)-?/, '');
+  return bare.length >= 5 && !/[^a-z'-]/.test(n) && ![n, bare].some((w) => isEnglish(w) || NOT_SPELLED.has(w) || PLACE_AL.has(w) || isPlaceOrBrand(w) || CHAT_WORDS.has(w) || NOT_GIVEN_LATIN.has(w)) && !STOP_LATIN.has(n);
+};
+/** A Latin spelling of a listed Arabic first name, whatever the spelling: Ramzy, Abderrahmane, Mesfir. One that is also a word in Arabic (وفاء, loyalty) is only a name once it is in Latin letters: Wafa, Ouafa. */
+export const isSpelledGiven = (n: string): boolean => couldBeSpelled(n) && (spelledGiven ??= new ArabicLexicon(arabicOnly(GIVEN_ARABIC, WORLD_MAYBE_ARABIC, words(ARAB_GIVEN)))).has(n);
+/** The same for a family name: Alharbi, Khoury, Bensalem, Moutaouakil. */
+export const isSpelledFamily = (n: string): boolean => couldBeSpelled(n) && (spelledFamily ??= new ArabicLexicon(arabicOnly(FAMILY_ARABIC, FAMILY_AFTER_ARABIC, words(ARAB_FAMILY)))).has(n);
 export const ALLAH_ALONE = words('ضيف عطا غرم دخيل');
 /** Greetings made of two words that are also names. */
 export const GREETINGS = new Set(['رمضان كريم', 'رمضان مبارك', 'عيد مبارك', 'عيد سعيد', 'eid mubarak', 'eid saeed', 'eid al adha', 'eid al-adha', 'eid al fitr', 'eid al-fitr', 'بشرى سارة', 'تحية طيبة'].map((g) => g.split(' ').map(normToken).join(' ')));

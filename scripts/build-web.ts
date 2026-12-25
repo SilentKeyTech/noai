@@ -16,7 +16,7 @@ import { MODEL, modelDir } from '../src/embed.ts';
 
 const root = new URL('../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const app = join(root, 'web', 'app');
-const PURE = ['names-world', 'names-more', 'names', 'redact', 'people', 'ingest', 'retrieve', 'vector', 'prompt', 'memory', 'skills', 'checkins'];
+const PURE = ['names-world', 'names-more', 'names-arab', 'name-engine', 'names', 'redact', 'people', 'ingest', 'retrieve', 'vector', 'prompt', 'memory', 'skills', 'checkins'];
 
 // 1. pure modules
 const coreDir = join(app, 'lib', 'core');
