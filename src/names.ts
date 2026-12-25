@@ -10,7 +10,7 @@
  * names-world.ts.
  */
 import { ARABIC_WORDS_RAW, ENGLISH, PLACES_AND_BRANDS, WORLD_FAMILY, WORLD_GIVEN, WORLD_GIVEN_ARABIC_RAW, WORLD_MAYBE, WORLD_MAYBE_ARABIC_RAW } from './names-world.ts';
-import { MORE_FAMILY, MORE_FAMILY_AFTER, MORE_GIVEN, MORE_GIVEN_LATIN, MORE_MAYBE, MORE_MAYBE_LATIN } from './names-more.ts';
+import { MORE_FAMILY, MORE_FAMILY_AFTER, MORE_GIVEN, MORE_GIVEN_FOREIGN, MORE_GIVEN_LATIN, MORE_MAYBE, MORE_MAYBE_LATIN } from './names-more.ts';
 
 /**
  * Characters that take no space on screen: the zero width space, joiner and
@@ -184,7 +184,7 @@ export const LEAD_ARABIC = words('ابو عبد');
 export const ALLAH_ARABIC = words('ضيف دخيل عطا جار غرم خلف عوض عطيه حسب سعد عبيد');
 /** Words that join two parts of one name: bin, bint, ibn, Al, El, بن, بنت. */
 export const JOIN_LATIN = words('bin bint ibn al el bou de van von der den da das dos di del della la le ter ten');
-export const JOIN_ARABIC = words('بن بنت ابن ال با ولد ديلا دي دا فان');
+export const JOIN_ARABIC = words('بن بنت ابن ال با ولد ديلا دي دا فان ود ايت');
 
 /** Capitalised words that end a name rather than extend it. */
 export const STOP_LATIN = words(`
@@ -319,6 +319,12 @@ export const CUSTOMER_ARABIC = words(`
 
 const LATIN_ALSO_MAYBE = words(MORE_MAYBE_LATIN);
 for (const n of words(MORE_GIVEN)) if (!isArabicWord(n) || !STOP_ARABIC.has(n)) GIVEN_ARABIC.add(n);
+/** First names no Arab family uses: كينجي, راجيش, غاريث. */
+export const GIVEN_FOREIGN_ARABIC = words(MORE_GIVEN_FOREIGN);
+for (const n of GIVEN_FOREIGN_ARABIC) {
+  GIVEN_ARABIC.add(n);
+  ARABIC_WORDS.delete(n);
+}
 for (const n of words(MORE_GIVEN_LATIN)) WORLD_GIVEN.add(n);
 for (const n of LATIN_ALSO_MAYBE) {
   WORLD_MAYBE.add(n);
@@ -331,7 +337,7 @@ for (const n of words(MORE_FAMILY)) FAMILY_AMBIGUOUS.add(n);
 /** Family names that count only right after a name: كومار, فقيه, عسيري. */
 export const FAMILY_AFTER_ARABIC = words(MORE_FAMILY_AFTER);
 /** Listed names that are far more often a word when they stand alone: blessed, dear, generous, sound. */
-export const WEAK_ALONE_ARABIC = words('مبارك غاليه سليم بيان عيد');
+export const WEAK_ALONE_ARABIC = words('مؤمن مبارك غاليه سليم بيان عيد الفاتح الصادق الطيب التوم المهدي امين كمال وداد جميله ماري صفوت الهام');
 /**
  * A Latin name that is safe to read as one in lower case, beside another:
  * the lists leave out every word of a large English dictionary.
@@ -361,3 +367,130 @@ wants asked didnt doesnt cant wont isnt wasnt online offline signup login logout
 `);
 /** A word in small letters that no list or everyday word explains, right after a first name: gareth pritchard. */
 export const isLowerUnknown = (n: string): boolean => /^[a-z]{3,}$/.test(n) && !isEnglish(n) && !STOP_LATIN.has(n) && !CHAT_WORDS.has(n) && !PLACES_AND_BRANDS.has(n) && !NOT_GIVEN_LATIN.has(n) && !PLACE_AFTER_LATIN.has(n);
+
+/** Consonants only, with letters that Arabic and Latin spelling mix up made one: اندرسون and Anderson are both ndrsn. */
+const LATIN_SOUNDS: [RegExp, string][] = [
+  [/tsch|tch|sch|sh|ch/g, 'S'], [/ph|v/g, 'f'], [/kh|q|ck|x/g, 'k'], [/gh|j/g, 'g'], [/th/g, 't'], [/dh/g, 'd'], [/c(?=[eiy])/g, 's'], [/c/g, 'k'], [/p/g, 'b'], [/z/g, 's'], [/[aeiouywh]/g, ''],
+];
+const ARABIC_SOUNDS: [RegExp, string][] = [
+  [/تش|ش/g, 'S'], [/ف/g, 'f'], [/كس|[كقخ]/g, 'k'], [/[جغ]/g, 'g'], [/[تطث]/g, 't'], [/[دضذ]/g, 'd'], [/[سصزظ]/g, 's'], [/ب/g, 'b'], [/ر/g, 'r'], [/ل/g, 'l'], [/م/g, 'm'], [/ن/g, 'n'], [/[^a-zS]/g, ''],
+];
+const sounds = (n: string, rules: [RegExp, string][]): string => rules.reduce((w, [from, to]) => w.replace(from, to), n).replace(/(.)\1+/g, '$1');
+/** The vowels before, between and after the consonants of a word: مانوج is ا, و and nothing. */
+const gaps = (n: string, rules: [RegExp, string][]): string[] => {
+  const marked = rules.reduce((w, [from, to]) => (to || !from.source.includes('aeiou') ? w.replace(from, to) : w), n);
+  return marked.replace(/([^aeiouywhاويهءعى])\1+/g, '$1').split(/[^aeiouywhاويهءعى]/);
+};
+const VOWEL: Record<string, RegExp> = { ا: /[aeoiu]/, ى: /[aeoiu]/, و: /[ouw]/, ي: /[eiyaj]/ };
+const fits = (arabic: string[], latin: string[]): boolean =>
+  arabic.length === latin.length &&
+  arabic.every((gap, i) => {
+    const l = latin[i]!;
+    const letters = i === 0 && gap.length > 1 ? gap.replace(/^ا/, '') : gap;
+    if (!letters) return !/[uw].*[ao]|[io]a|w/.test(l) && (i > 0 || l === '' || gap !== '');
+    return [...letters].every((c) => !VOWEL[c] || VOWEL[c].test(l));
+  });
+/** Sounds of the Latin lists, each with the vowels of the names that have them. */
+const latinIndex = (lists: Set<string>[]): Map<string, string[][]> => {
+  const index = new Map<string, string[][]>();
+  for (const list of lists) {
+    for (const w of list) {
+      if (!/^[a-z]{4,}$/.test(w)) continue;
+      const key = sounds(w, LATIN_SOUNDS);
+      const at = index.get(key);
+      if (at) at.push(gaps(w, LATIN_SOUNDS));
+      else index.set(key, [gaps(w, LATIN_SOUNDS)]);
+    }
+  }
+  return index;
+};
+let latinGiven: Map<string, string[][]> | undefined;
+let latinFamily: Map<string, string[][]> | undefined;
+const soundsIn = (n: string, index: Map<string, string[][]>): boolean => {
+  // ع, ح, ص and the like are Arabic sounds that a name from elsewhere is not spelled with.
+  if (n.length < 4 || /[عحصضطظقذثء]/.test(n) || /^(?:[وفبلك]?ال|لل)/.test(n) || /[هى]$|(?:ات|يا|ها|هم|نا|وا|تين|ائي|ابي)$/.test(n) || isEverydayArabic(n) || isEverydayArabic(n.slice(1)) || isEverydayArabic(n.replace(/(?:ا|ي|ين|ون|ان)$/, '')) || isBorrowed(n)) return false;
+  const key = sounds(n, ARABIC_SOUNDS);
+  if (key.length < 2) return false;
+  const mine = gaps(n, ARABIC_SOUNDS.slice(0, -1));
+  // One written vowel is what most Arabic words have. A name from elsewhere is spelled out with two or more.
+  if (mine.filter((g) => g).length < 2) return false;
+  return !!index.get(key)?.some((l) => fits(mine, l));
+};
+/** An Arabic word on no list that sounds like a first name on the Latin ones: مانوج, سيباستيان, أوليفر. */
+export const soundsGiven = (n: string): boolean => soundsIn(n, (latinGiven ??= latinIndex([WORLD_GIVEN, WORLD_MAYBE, GIVEN_LATIN])));
+/** The same against every Latin name: ميتشل, باوتيستا, نوفاك. */
+export const soundsForeign = (n: string): boolean => soundsIn(n, (latinFamily ??= latinIndex([WORLD_FAMILY, WORLD_GIVEN, WORLD_MAYBE, GIVEN_LATIN, FAMILY_LATIN])));
+/** A family name with its first part written on: أبوقرون, بوعزيزي, بنكيران, بلحاج, أوعمو. */
+export const isGluedFamily = (n: string): boolean => /^(?:ابو|بو|بن|بل|او|ايت)[\u0621-\u064A]{3,}$/.test(n) && !isArabicWord(n);
+/** Words that make a name with الله or الكريم after them: دفع الله, فضل الله, عوض الكريم. */
+export const COMPOUND_FIRST = words('دفع فضل جاد حمدنا خلف سعد رزق نصر فتح عوض حسب جاب عبد مال خير جار نعمه هبه امه');
+
+/** First names that الرحمن completes: مجيب الرحمن, شفيق الرحمن. */
+export const RAHMAN_FIRST = words('مجيب شفيق حبيب عزيز سيف ضياء فضل مطيع لطف خليل عطاء انيس مستفيض مفيض حفيظ خليق سعيد');
+
+/**
+ * Arabic builds its words by pouring three root letters (R) into a small set
+ * of moulds: مستفعل, تفعيل, مفعول. These are the moulds with more letters than
+ * the root; whatever is left of a word without its attached letters and fits
+ * none of them was not built in Arabic: ياماموتو, أنشيلوتي, سانغاكارا.
+ */
+const MOULDS = new RegExp(
+  `^(?:${[
+    'R{2,3}', 'RاRR?', 'RRاR?', 'RRيR?', 'RRوR?', 'RRR[اي]', 'اRRR?', 'مRRR?', 'تRRR?', 'RRRR', 'RواRR?', 'RRاRR', 'RRاRيR', 'RRRاR', 'RRRيR', 'RRRوR', 'RRايR', 'RاRيR', 'RاRوR', 'RيRاR', 'RوRاR', 'RRيRR?',
+    'اRRاR?', 'اRRR[اه]', 'اRRيR', 'اRاRR', 'اRاRيR', 'مRRوR', 'مRاRR?', 'مRاRيR', 'مRRاR?', 'مRRيR?', 'مRايR', 'تRRيR?', 'تRاRR?', 'تRاRيR', 'مواRيR?', 'مواRR',
+    'انRRR?', 'انRRاR?', 'انRياR', 'اRتRR?', 'اRتRاR?', 'اRتياR', 'اRطRاR?', 'اRدRاR?', 'اتRاR?', 'اتRR', 'استRRR?', 'استRRاR?', 'استRاR', 'استRيR', 'استيRاR?',
+    'متRRR?', 'متRاRR?', 'متواRR?', 'منRRR?', 'مRتRR?', 'مRطRR', 'مستRRR?', 'مستRيR?', 'مستRاR?', 'مستRRاR', 'مستوRR', 'مستRاRR?', 'متRاRيR', 'مRتRيR', 'مRدRR?', 'مRRRR', 'مRاRيRه?',
+    '[يتنا]ستRRR?', '[يتنا]ستR[يا]R', '[يتنا]RتRR?', '[يتنا]Rت[يا]R', '[يتنا]تRRR', '[يتنا]تRاRR?', '[يتنا]نRRR', '[يتنا]RدRR?', 'ا?RRRه?ان',
+  ].join('|').replaceAll('R', '[\\u0621-\\u064A]')})$`,
+);
+const BEFORE = /^(?:[وف]?(?:[بلك]?ال|لل|[بلك])|[وف]|[وف]?س?[يتنا])/;
+const AFTER = /(?:ت(?:ي|ك|ه|ها|هم|هما|نا|كم|ين|ان|ني|يها)|ات(?:ي|ك|هم|هما)|تموها?|هما|وني|ونه|ونها|ونهم|ني|وه|و|ي?(?:ات|ون|ين|ان|ه|ها|هم|هن|نا|كم|ي|ا|وا|ت|تم|تها|ته|ك|اتها|اته|اتهم|اتنا|اتكم|يا|يات)|يه|يتها|يته|تهم|تنا|تكم|ونه|ونها|وه|اء|اءات|ائيه|ائي|اءه)$/;
+/** Fits the way Arabic builds words, with nothing, a beginning, an ending or both taken off. */
+export function isArabicShaped(n: string): boolean {
+  const root = (w: string): boolean => !/[پچڤگ]/.test(w) && !/(.)\1\1/.test(w) && w.length >= 2 && MOULDS.test(w);
+  const forms = [n, n.replace(BEFORE, ''), n.replace(/^[وفبلك]/, ''), n.replace(/^(?:[وف]س?|س|[ول]?[لم]ا|ل)(?=[يتنا])/, ''), n.replace(/^(?:با|كا|ما|لا|حا)/, '')];
+  return forms.some((w) => w.length >= 2 && (root(w) || root(w.replace(AFTER, ''))));
+}
+/** Borrowed words, countries, cities and brands in Arabic letters. Not built the Arabic way, and not names of people either. */
+const BORROWED = words(`
+برنامج موسيقى تكنولوجيا تكنولوجي ديمقراطيه ديموقراطيه ديمقراطي ديموقراطي دبلوماسيه دبلوماسي الكترونيه الكتروني الكترونيات كمبيوتر كومبيوتر استراتيجيه استراتيجي استراتيجيات سيناريو كابتن كاثوليكيه كاثوليكي
+ليبراليه ليبرالي ماجستير دكتوراه بكالوريوس دبلوم فيديو فيديوهات بروفيسور بروتوكول بروتوكولات راسماليه راسمالي رومانسيه رومانسي امبراطور امبراطوريه موبايل موبايلات لاسلكي لاسلكيه كيلومتر كيلومترات
+سنتيمتر مليمتر ميليمتر كيلوغرام كيلوجرام ميغابايت ميجابايت غيغابايت جيجابايت كيلوواط ميغاواط شطرنج كاريكاتير بلاستيك بلاستيكيه بلاستيكي كالسيوم صوديوم بوتاسيوم يورانيوم المنيوم معلوماتيه مهرجان مهرجانات اولمبي
+اولمبيه اولمبياد مجوهرات برتقال برتقالي بنفسجي بنفسجيه مونتاج سيناتور سكرتير سكرتيره كريستال ميكانيكي ميكانيكيه بيولوجي بيولوجيه فوتوغرافي فوتوشوب مونديال ارثوذكسيه مغناطيسي مغناطيسيه تلفزيون تلفزيوني
+تلفزيونيه تليفون تليفونات تلفون انترنت اونلاين اوفلاين ايميل ايميلات باسوورد باسورد سيرفر سيرفرات سوفتوير هاردوير ويندوز ماكنتوش اندرويد ايفون ايفونات لابتوب لابتوبات راوتر مودم واتساب واتسب فيسبوك فيس بوك يوتيوب تويتر
+انستغرام انستقرام انستجرام تيليجرام تلغرام تليجرام سناب سنابشات تيكتوك لينكدان لينكد جوجل غوغل مايكروسوفت اوفيس اكسل باوربوينت وورد اوتلوك سامسونج سامسونغ هواوي شاومي امازون نتفليكس اوبر كريم مرسيدس تويوتا
+هيونداي نيسان شيفروليه فولكسفاغن بلوتوث سكانر برنتر كاميرا كاميرات كيبورد ماوس ملتيميديا ميكروفون ميكرويف اوتوماتيك اوتوماتيكي اوتوماتيكيا اتوماتيكي هيدروليك كهرومغناطيسي سيراميك ديكور ديكورات اكسسوار اكسسوارات
+سوبرماركت هايبرماركت ماركت كافتيريا كافيتيريا مطعم ساندويتش بيتزا همبرغر شاورما شوكولاته ايسكريم كابتشينو اسبريسو بنزين ديزل كيروسين هيدروجين اوكسجين نيتروجين فيتامين فيتامينات بروتين بروتينات انسولين كوليسترول
+كورونا فيروس فيروسات بكتيريا اكاديميه اكاديمي كلاسيكي كلاسيكيه ارستقراطي بيروقراطيه بيروقراطي سيكولوجي سيكولوجيه جغرافيا جغرافي جغرافيه جيولوجيا جيولوجي فيزياء فيزيائي كيمياء كيميائي كيميائيه رياضيات اقتصاديات
+بورصه بورصات بنكنوت كمبياله كمبيالات بوليصه بوليسه بوالص ماستركارد ماستر فيزا بلاتينيوم بلاتينيه بلاتيني سيجنتشر انفينيت كاشباك كاش باك ايبان سويفت سوفت كود بيتكوين بلوكشين كريبتو فنتك فينتك استارت ستارتاب
+ديناميكي ديناميكيه استاتيكي اوتوستراد بروفايل بروشور بروشورات كتالوج كتالوجات كوبون كوبونات فاتوره اجنده سيمينار ورشه بوديوم ستوديو استوديو اوركسترا سيمفونيه درامي دراميه كوميدي كوميديه تراجيدي سينمائي سينما
+هندسه مهندس مهندسه مهندسين مهندسون معسكر مسلسل مسلسلات تسلسل عنكبوت عنكبوتيه فلسفه فيلسوف ترجمه برمجه برمجيات برمجيه مبرمج بيروقراط هرمون هرمونات زلزال منطقتين مجموعتين حينئذ عندئذ يومئذ وقتئذ خمسمائه ستمائه سبعمائه
+ثلاثمائه اربعمائه ثمانمائه تسعمائه خمسميه بيومتري بيومتريه لوجستي لوجستيه لوجستيات خوارزميه خوارزميات سيبراني سيبرانيه سيولوجي ارشيف ارشيفي اكواريوم دكتاتوري ايديولوجي ايديولوجيه فيدرالي فيدراليه برلمان برلماني كونغرس
+فلسطين فلسطيني فلسطينيه بريطانيا بريطاني بريطانيه انجلترا انجليزي انجليزيه انكليزي انكليزيه فرنسا المانيا ايطاليا اسبانيا برتغال برتغالي برتغاليه هولندا هولندي هولنديه بلجيكا سويسرا النمسا الدنمارك دنمارك دنماركي
+نرويج السويد سويد فنلندا ايسلندا ايرلندا اسكتلندا بولندا بولندي اوكرانيا اوكراني روسيا روماني رومانيا بلغاريا كرواتيا سلوفينيا سلوفاكيا كوسوفو البانيا يونان تركيا قبرص ارمينيا جورجيا اذربيجان كازاخستان اوزبكستان
+طاجيكستان تركمانستان قيرغيزستان افغانستان افغاني باكستان باكستاني باكستانيه بنغلاديش بنغلادش بنجلاديش بنغالي هندوستان سريلانكا سيريلانكا نيبال ميانمار تايلاند تايلند فيتنام كمبوديا ماليزيا سنغافوره اندونيسيا فلبين فلبيني
+تايوان استراليا نيوزيلندا كندا امريكا اميركا مكسيك مكسيكو برازيل ارجنتين ارجنتيني اوروغواي باراغواي كولومبيا فنزويلا اكوادور بوليفيا كوستاريكا غواتيمالا هندوراس سلفادور نيكاراغوا بورتوريكو جامايكا الدومينيكان دومينيكان
+اثيوبيا اريتريا كينيا تنزانيا اوغندا رواندا بوروندي نيجيريا غانا سنغال كاميرون انغولا موزمبيق زيمبابوي زامبيا مدغشقر موريتانيا موريتاني موريتانيه جيبوتي صومال دارفور كردفان خرطوم حضرموت اسكندريه بورسعيد اسماعيليه
+سليمانيه طرابلس اسطنبول استنبول اسرائيل اسرائيلي اسرائيليه اسرائيليين كردستان خراسان اناضول مانشستر ليفربول لندن باريس برشلونه مدريد ميلانو ميونخ ميونيخ فرانكفورت دورتموند بروكسل امستردام روتردام كوبنهاغن ستوكهولم
+هلسنكي موسكو واشنطن نيويورك كاليفورنيا تكساس فلوريدا شيكاغو بوسطن فيلادلفيا هيوستن ديترويت ماساتشوستس بنسلفانيا مينيسوتا لوس انجلوس فرانسيسكو تورونتو مونتريال فانكوفر سيدني ملبورن طوكيو اوساكا شنغهاي هونغ كونغ بكين
+مومباي نيودلهي كراتشي اسلاماباد كوالالمبور جاكرتا بانكوك مانيلا سنغافوري جانيرو ساوباولو موناكو مالديف ارامكو سابك موبايلي زين رويترز بلومبرغ ويكيبيديا يونسكو يونيسف اوكسفورد كامبريدج هارفرد هارفارد ماركسيه اوسكار
+بروفه كرنفال مليونير مليارات ملايين تريليون ترليون سيمنتي تلسكوب جمبري سندويش بطاريه بطاريات مستشفيات بيولوجيا سوسيولوجيا
+`);
+/** A borrowed word or place, with و, ب, ل or ك before it or an ending after it. */
+export const isBorrowed = (n: string): boolean =>
+  [n, n.slice(1), n.replace(/^[وف]?(?:ال|لل|[بك]ال)/, '')].some((w) => BORROWED.has(w) || BORROWED.has(w.replace(/(?:ات|يه|ي|ا|ين|ه)$/, '')));
+/**
+ * An Arabic-script word that was not built in Arabic and is no borrowed word
+ * or place: ياماموتو, سانغاكارا. Beside a name, or beside another like it, it is one.
+ */
+export function isForeignShaped(n: string): boolean {
+  if (n.length < 5 || !/^[\u0621-\u064A]+$/.test(n) || /^[وفبلك]?ال|^لل/.test(n) || isEverydayArabic(n) || isArabicShaped(n)) return false;
+  return !isBorrowed(n) && !/(?:ستان|لوجي|لوجيا|قراطي|قراطيه|غرافي|غرافيا|ميتر|بايت|ويب|اونلاين)$/.test(n);
+}
+/** Cities that are also everyday words, and that people carry as a last name. */
+const CITY_NAMES = words('الخبر العلا الطائف الاحساء القطيف الدمام الجبيل الباحه الخرج الليث الوجه الرس الزلفي المجمعه الدرعيه القصيم');
+/** المشروع, الفريق, الحساب: an everyday word with its article, which no family is called. */
+export const isPlainWithArticle = (n: string): boolean => /^ال.{3,}/.test(n) && !CITY_NAMES.has(n) && (isEverydayArabic(n) || isEverydayArabic(n.slice(2))) && !FAMILY_ARABIC.has(n) && !FAMILY_AMBIGUOUS.has(n) && !GIVEN_ARABIC.has(n) && !WORLD_MAYBE_ARABIC.has(n) && !FAMILY_ARABIC.has(n.slice(2)) && !GIVEN_ARABIC.has(n.slice(2)) && !WORLD_MAYBE_ARABIC.has(n.slice(2));
+/** First names that mean something with an everyday word after them: رضا العملاء, عمر الحساب, رياض الأطفال. */
+export const CONSTRUCT_FIRST = words('رضا تهاني رياض توفيق كمال سعد عمر هبه امل احلام نور صباح جمال فرح وفاء اماني امان سلام نجاح كرم');
+export const CONSTRUCT_SECOND = words('الاوضاع الاجسام الاطفال الموظفين الخير النور الشمس الكهرباء العمليات الاصول المستفيدين المستخدمين المتعاملين الجمهور المراجعين');

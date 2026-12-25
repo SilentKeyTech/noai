@@ -30,8 +30,18 @@
 import {
   ALLAH_ALONE,
   ALLAH_ARABIC,
+  GIVEN_FOREIGN_ARABIC,
   GREETINGS,
+  COMPOUND_FIRST,
+  CONSTRUCT_FIRST,
+  CONSTRUCT_SECOND,
+  RAHMAN_FIRST,
+  isForeignShaped,
+  isGluedFamily,
+  isPlainWithArticle,
   readsLikeName,
+  soundsForeign,
+  soundsGiven,
   FAMILY_AMBIGUOUS,
   FAMILY_ARABIC,
   FAMILY_LATIN,
@@ -54,6 +64,7 @@ import {
   isLowerUnknown,
   CUSTOMER_ARABIC,
   isArabicWord,
+  isBorrowed,
   isEverydayArabic,
   isEnglish,
   isPlaceOrBrand,
@@ -665,7 +676,15 @@ function unlistedName(text: string, tok: Token[], i: number): number {
   }
   // ضيف الله, عطا الله: a whole first name.
   if (t.ar && b.n === 'الله' && ALLAH_ALONE.has(t.n)) return i + 1;
+  if (t.ar && b.n === 'الرحمن' && RAHMAN_FIRST.has(t.n)) return i + 1;
   if (t.ar && maybeName(t) && (b.n === 'بن' || b.n === 'ولد') && third && nameable(third)) return i + 2;
+  // شاهد أفريدي, كوثر بوشارب: a first name that is also a word, then a family name that is nothing else.
+  if (t.ar && maybeName(t) && ((FAMILY_AFTER_ARABIC.has(b.n) && !isArabicWord(b.n)) || isGluedFamily(b.n) || soundsForeign(b.n) || isForeignShaped(b.n))) return i + 1;
+  // مانوج نوفاك: two words on no list that both sound like names from elsewhere.
+  if (t.ar && soundsGiven(t.n) && !isStop(b) && (soundsForeign(b.n) || isForeignShaped(b.n) || isGiven(b) || (FAMILY_AFTER_ARABIC.has(b.n) && !isArabicWord(b.n)))) return i + 1;
+  // كومارا سانغاكارا: neither word was built in Arabic, or one was not and the other is a name.
+  if (t.ar && isForeignShaped(t.n) && (isForeignShaped(b.n) || isGiven(b) || maybeName(b) || (FAMILY_AFTER_ARABIC.has(b.n) && !isArabicWord(b.n)) || soundsForeign(b.n))) return i + 1;
+  if (t.ar && t.n.length >= 4 && !t.n.startsWith('ال') && !isStop(t) && !isArabicWord(t.n) && !isBorrowed(t.n) && isForeignShaped(b.n)) return i + 1;
   if (!couldBeGiven(t)) return -1;
   if (familyShape(b)) return i + 1;
   if ((t.ar ? b.n === 'بن' : b.n === 'bin' || b.n === 'bint') && third && nameable(third)) return i + 2;
@@ -677,7 +696,7 @@ function unlistedName(text: string, tok: Token[], i: number): number {
 function continues(t: Token): boolean {
   if (isStop(t)) return false;
   if (isGiven(t) || isFamily(t) || maybeName(t)) return true;
-  if (t.ar) return (t.n.startsWith('ال') && t.n.length >= 4) || FAMILY_AFTER_ARABIC.has(t.n);
+  if (t.ar) return (t.n.startsWith('ال') && t.n.length >= 4 && !isPlainWithArticle(t.n)) || FAMILY_AFTER_ARABIC.has(t.n);
   return t.cap || isLowerName(t.n) || isLowerAlFamily(t.n);
 }
 
@@ -777,12 +796,19 @@ function findNames(text: string): { key: string; surface: string; from: number; 
       // gareth pritchard: the second word in small letters, on no list.
       else if (!b.ar && !b.cap && j === start && !a.cap && isLowerUnknown(b.n)) j += 1;
       // جيفري ويتكومب: an unknown word after a first name that does not read like Arabic is the family name.
-      else if (b.ar && readsLikeName(b.n)) j += 1;
+      else if (b.ar && (readsLikeName(b.n) || soundsForeign(b.n) || isForeignShaped(b.n) || isGluedFamily(b.n) || (j === start && GIVEN_FOREIGN_ARABIC.has(a.n) && b.n.length >= 3 && !b.n.startsWith('ال') && !isArabicWord(b.n)))) j += 1;
+      // معتصم التجاني دفع الله: two words that make one name.
+      else if (b.ar && c?.ar && adjacent(text, b, c) && ((COMPOUND_FIRST.has(b.n) && (c.n === 'الله' || c.n === 'الكريم')) || (b.n === 'سوار' && c.n === 'الذهب'))) j += 2;
       else break;
     }
     const parts = tok.slice(start, j + 1);
     if (GREETINGS.has(parts.map((p) => p.n).join(' '))) {
       i = j + 1;
+      continue;
+    }
+    const after = tok[start + 1];
+    if (start === i && CONSTRUCT_FIRST.has(tok[start]!.n) && after?.ar && adjacent(text, tok[start]!, after) && (isPlainWithArticle(after.n) || CONSTRUCT_SECOND.has(after.n))) {
+      i += 1;
       continue;
     }
     if (j === start && start === i && WEAK_ALONE_ARABIC.has(tok[i]!.n)) {
