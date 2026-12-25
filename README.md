@@ -96,6 +96,10 @@ Names of people are hidden on the device as `[PERSON_1]`, `[PERSON_2]` and put b
 
 Before every disclosure NOAI reads the whole vault on the device and collects every person it names: names the rules above find in any note, the people who wrote in an imported WhatsApp chat, and imported contacts. Those names are hidden in whatever is sent, even in a passage where nothing points at them. So "My accountant is Zorbek Tamarind" in one note means "Zorbek paid the deposit" in another goes out as "[PERSON_1] paid the deposit". The list is rebuilt for each question and never stored or sent.
 
+Arabic names are also read by sound. The engine in `src/name-engine.ts` compares an English spelling with the Arabic one letter by letter, so Ramzy, Remzi and Ramzi are all رمزي, Alharbi, Al-Harbi and Al Harbi are all الحربي, and Koury and Khouri are خوري, without every spelling being written in a list.
+
+Names written in Russian, Chinese, Hindi, Urdu, Bengali, Japanese and Korean are hidden as well (`src/script-names.ts`). The finder looks for listed family and given names, or a listed name beside a title or a word that takes a person. Sources and licences of all the lists are in [NOTICE](NOTICE).
+
 Spellings count as one person. For about forty common Arabic names, the usual English spellings and short forms and the Arabic script are one name: Mohd, Mhmd, Mohmd, Mhd, Mohammed, Muhammad and محمد all become the same `[PERSON_1]`, and each of them is hidden even when nothing points at it. For anyone else, teach it in a note or a memory, in English or Arabic, and both names are hidden as one person:
 
 ```text
@@ -346,7 +350,7 @@ Not proven, stated plainly:
 - A receipt is a signed statement by your device. It proves what your device sent and that the record was not altered afterwards. It cannot prove what the provider does with a request once it arrives.
 - Semantic retrieval is looser than keyword retrieval. Asked "who is my doctor?", the demo sends the GP line, the dentist memory and the allergy line from the same health note. Nothing from money, family or travel goes out, but the allergy line is a near miss the tape shows plainly.
 - Through a voice assistant, the assistant's provider already hears the spoken question and receives the answer it is handed. NOAI limits and records that handover; it cannot limit what the assistant does with it. Any kind allowed in `NOAI_MCP_REVEAL` is handed over in the clear.
-- The redactor runs on the device with no model. It catches structured identifiers (emails, phone numbers, Saudi national ID and Iqama numbers, passport numbers, IBANs, card numbers, API keys, IP addresses, in Latin or Arabic digits), passwords and PINs that a label points at ("password: ...", "كلمة المرور هي ..."), and names of people in English or Arabic when they are on its lists of names, look like a name beside another name, follow a title or relation ("Dr.", "my brother", "السيد", "أخي"), are named that way anywhere in the vault, or are in the owner's imported contacts. A password that no label points at is sent as written, and so is a passphrase of several words that is not in quotes, after its first word. An unusual name that nothing points at, above all a first name on its own or an Arabic name without a known family name, is sent as written unless it is in the vault, in a contact, or on the gateway's list of protected names (see [Names](#names)). The lists also hide some words that are not names. Dates and free text are sent. The passages it sends are the minimum needed, and the tape shows every word of them.
+- The redactor runs on the device with no model. It catches structured identifiers (emails, phone numbers, Saudi national ID and Iqama numbers, passport numbers, IBANs, card numbers, API keys, IP addresses, in Latin or Arabic digits), passwords and PINs that a label points at ("password: ...", "كلمة المرور هي ..."), and names of people when they are on its lists of names, or are spelled like one that is, look like a name beside another name, follow a title or relation ("Dr.", "my brother", "السيد", "أخي"), are named that way anywhere in the vault, or are in the owner's imported contacts. A password that no label points at is sent as written, and so is a passphrase of several words that is not in quotes, after its first word. An unusual name that nothing points at, above all a first name on its own or an Arabic name without a known family name, is sent as written unless it is in the vault, in a contact, or on the gateway's list of protected names (see [Names](#names)). The lists also hide some words that are not names. Dates and free text are sent. The passages it sends are the minimum needed, and the tape shows every word of them.
 
 ## Run it
 
@@ -357,7 +361,7 @@ git clone https://github.com/SilentKeyTech/noai && cd noai
 npm install                     # the four runtime dependencies, plus typescript for dev
 npm run model                   # one time: fetch the 23 MB embedding model, hash checked
 echo NEBIUS_API_KEY=your_key > .env
-npm test                        # 535 tests, no network
+npm test                        # 550 tests, no network
 npm run serve                   # http://127.0.0.1:7788
 ```
 

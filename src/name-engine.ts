@@ -9,10 +9,9 @@
  * once: محمد is Mohammed, Muhammad, Mohamed and Mhmd without any of them being
  * on a list. A word that breaks the rules (Madrid for محمد) does not fit.
  *
- * Three things are built on the table:
+ * Two things are built on the table:
  *  - `spells(latin, arabic)`: yes or no, for one pair;
- *  - `ArabicLexicon`: which names of a list a Latin word spells, fast;
- *  - `latinSpellings(arabic)`: the spellings written out, the usual ones first.
+ *  - `ArabicLexicon`: which names of a list a Latin word spells, fast.
  *
  * Pure: no model, no network, no storage, and it imports nothing, so names.ts
  * can use it.

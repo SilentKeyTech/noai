@@ -39,7 +39,7 @@ The names and words in src/names-scripts.ts are taken by scripts/build-names.ts 
   Copyright (c) 2013 Sun Junyi.
 
 The names in src/names-arab.ts and scripts/names-own.ts were compiled by Silent
-Key Technologies. No list taken from leaked records is used anywhere in NOAI.
+Key Technologies.
 
   The MIT License: Permission is hereby granted, free of charge, to any person
   obtaining a copy of this software and associated documentation files (the
