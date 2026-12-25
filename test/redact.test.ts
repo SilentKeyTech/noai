@@ -384,7 +384,7 @@ describe('passwords, PINs and keys by their label', () => {
 describe('names from anywhere', () => {
   const gone = (text: string, name: string): void => {
     const out = redact(text).text;
-    for (const w of name.split(' ')) assert.ok(!out.includes(w), `${name}: ${out}`);
+    for (const w of name.split(' ')) assert.ok(w === 'al' || !out.includes(w), `${name}: ${out}`);
   };
 
   it('hides names on the world list, and names on no list by their shape', () => {
@@ -397,6 +397,55 @@ describe('names from anywhere', () => {
   it('hides a less common Saudi name by its family name', () => {
     for (const n of ['ذعار المطيري', 'خزنة الشهراني', 'غرم الله الزهراني', 'جزاء المورقي', 'محمد كشوش القحطاني']) gone(`نرجو تحويل المبلغ إلى حساب ${n} قبل نهاية الشهر.`, n);
     for (const n of ['Traad Al-Anazi', 'Battal Al Hajri', 'Shujaa bin Manahi Al-Otaibi']) gone(`Write a letter to ${n} about the request.`, n);
+  });
+
+  it('hides a first name alone, and a name typed in small letters', () => {
+    for (const n of ['Hiroshi', 'Siobhan', 'Mosaed', 'rajesh kumar', 'nimal perera', 'gareth pritchard', 'mosaed albishi', 'zainab al saffar', 'liu wenbo']) gone(`we called ${n} about the card`, n);
+    for (const n of ['صنهات', 'هيروشي']) gone(`اتصل ${n} بالفرع أمس.`, n);
+  });
+
+  it('hides names from elsewhere written in Arabic', () => {
+    for (const n of ['محمد عرفان قريشي', 'نيمال بيريرا', 'ديفيد ألن ويتكومب', 'كوامي أسانتي بواتينغ', 'الأمين ولد محمدو', 'ضيف الله سعد المالكي', 'زرفان الدويش']) gone(`وصلت شكوى من ${n} أمس.`, n);
+  });
+
+  it('hides a name on no list when it was not built in Arabic, or sounds like one from elsewhere', () => {
+    for (const n of ['يوكي ياماموتو', 'كومارا سانغاكارا', 'كارلو أنشيلوتي', 'سيباستيان فيتيل', 'مانوج تيواري', 'شاهد أفريدي', 'جيمس أندرسون', 'كوثر بوشارب', 'تماضر عوض الكريم', 'معتصم التجاني دفع الله', 'شيماء عبدالعال'])
+      gone(`وصل طلب ${n} إلى الفرع أمس.`, n);
+  });
+
+  it('hides a first name that is also a word, beside what only a person does', () => {
+    for (const n of ['وفاء', 'حسن', 'هيلدا']) gone(`اتصلت ${n} بالفرع أمس.`, n);
+    for (const n of ['Grace', 'Hope', 'Mark']) gone(`Please call ${n} back about the loan.`, n);
+    for (const s of ['Hope this helps. The grace period is ten days.', 'Please call Customer Care before noon.', 'سددت كامل المبلغ أمس.', 'وفاء بالتزاماتها، دفعت الشركة القسط.']) assert.equal(redact(s).text, s);
+  });
+
+  it('leaves borrowed words, places and the word after a first name readable', () => {
+    for (const s of [
+      'البرنامج الإلكتروني يدعم الدفع عبر الهاتف الذكي.',
+      'سافر العميل إلى فرانكفورت وطلب رفع حد البطاقة.',
+      'تطبيق مايكروسوفت تيمز متاح لجميع الموظفين.',
+      'الهدف زيادة رضا العملاء بنسبة عشرين بالمئة.',
+      'صباح الخير، نود اعتماد الطلب اليوم.',
+      'عمر الحساب أقل من ستة أشهر.',
+      'باقة ربيع الادخارية متاحة حتى نهاية مارس.',
+      'لدينا بشرى سارة لعملائنا، تحية طيبة وبعد،',
+      'Branches close for Eid Al-Adha, and the Pearl Savings Account pays monthly.',
+      'The Victoria branch closed, and our offices in Austin and Charlotte will merge.',
+    ]) assert.equal(redact(s).text, s);
+    assert.match(redact('محمد استعرض الطلب مع المدير.').text, /^\[PERSON_1\] استعرض الطلب مع المدير\.$/);
+    assert.match(redact('استلم يوسف بطاقته البلاستيكية من الفرع.').text, /\[PERSON_1\] بطاقته البلاستيكية/);
+  });
+
+  it('leaves greetings, and words with a name inside them, readable', () => {
+    for (const s of [
+      'رمضان كريم وكل عام وأنتم بخير.',
+      'هذا عرض كريم لعملاء الرواتب، ومبارك عليكم الشهر الفضيل.',
+      'اليوم الوطني السعودي مناسبة غالية على الجميع.',
+      'اتصل بخصوص بطاقته المفقودة منذ أمس.',
+      'القسط الشهري والإيجار الشهري.',
+      'Ramadan Kareem to all our customers. Branch hours during Ramadan are ten to four.',
+      'pls open the account asap and send the otp by whatsapp to the customer',
+    ]) assert.equal(redact(s).text, s);
   });
 
   it('leaves ordinary letters, places and products readable', () => {
