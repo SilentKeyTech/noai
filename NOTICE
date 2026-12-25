@@ -55,3 +55,10 @@ Key Technologies.
   LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
   SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The optional name model is not part of this repository. `npm run name-model`
+downloads it from its author:
+
+  decima-pii v0.2.1 (https://huggingface.co/amyrmahdy/decima-pii), Apache License
+  2.0, trained by its author on generated messages. Fine-tuned from mmBERT-small
+  (https://huggingface.co/jhu-clsp/mmBERT-small), MIT License.

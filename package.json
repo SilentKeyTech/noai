@@ -52,6 +52,7 @@
     "staff": "node --env-file-if-exists=.env src/staff-cli.ts",
     "vault": "node --env-file-if-exists=.env src/vault-cli.ts",
     "model": "node scripts/fetch-model.ts",
+    "name-model": "node scripts/fetch-model.ts names",
     "build:web": "node scripts/build-web.ts",
     "pretest": "node scripts/build-web.ts && node scripts/build-extension.ts",
     "test": "node --test test/*.test.ts",
