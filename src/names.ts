@@ -6,8 +6,10 @@
  * common word is left out on purpose (English: Will, Mark, Bill, May, Grace;
  * Arabic: نور light, سعيد happy, حسن good, أمل hope). Those are still caught
  * after a cue such as "my wife" or "زوجتي", which is where a name like that
- * actually appears in notes.
+ * actually appears in notes. The large lists from many countries are in
+ * names-world.ts.
  */
+import { ARABIC_WORDS_RAW, ENGLISH, PLACES_AND_BRANDS, WORLD_FAMILY, WORLD_GIVEN, WORLD_GIVEN_ARABIC_RAW, WORLD_MAYBE, WORLD_MAYBE_ARABIC_RAW } from './names-world.ts';
 
 /**
  * Characters that take no space on screen: the zero width space, joiner and
@@ -124,6 +126,10 @@ fatima fatma aisha aicha ayesha khadija khadijah maryam mariam zainab zeinab zay
 lana dana dania dima dina rana rania ranya hala hana hanaa heba hiba huda hoda layla laila leila lama lamia lamya mona muna maha manal nadia nadya
 najla nawal nisreen nesreen rasha rawan razan reham rola roula ruba rahaf sahar salma samar samira sana sanaa shahd shaima siham suha soha sumaya
 sumayah suad souad tala tamara widad yara yasmin yasmine jasmine zahra zahraa zeina joumana jumana jana lulwa lujain loujain ghada ghadeer abeer
+dhaar moaid ayed ayedh aidh musfer mutlaq mubarak marzouq manahi hazza battal traad shafi dhari obaid odah ghanem faleh falah kassab mohsen majbal
+musaed mishari mashari muath moath muneef nahar thunayan jaber jamaan hizam humoud hamoud khalaf rajeh zayed saqr shujaa abdulsalam abdulrazzaq abdulqader
+abdulhamid abdulwahab abdulghani dhaifallah daifallah dakhilallah ataallah seeta wadha moudi shikha sheikhah muneera munira badriah badriya ebtisam ibtisam
+tahani awatef khozna reuf ruyouf atheer ghalia ghaliah mezna turfa haila fawziah fawzia naimah latifa latifah mashael mashail ohoud uhud haya lulwah lolwa
 afnan alia aliya amani amira ameera arwa asma asmaa bayan bushra dalal doaa duaa eman iman hessa haifa hind jamila jawaher joud kholoud lubna
 maysoon mayada nahla nouf nuha raghad randa safa safaa samah sawsan shatha shaden wejdan yousra yusra amal farah hayat rahma anoud alanoud mashael
 james john robert michael david richard joseph thomas charles christopher daniel matthew anthony steven paul andrew joshua kenneth kevin brian
@@ -147,6 +153,10 @@ export const GIVEN_ARABIC = words(`
 زهير متعب مشعل مشاري نايف ثامر سطام هشام غازي فؤاد وسام جاد شربل ايلي الياس جورج ميشال طوني انطوان بيار نجيب
 فاطمه عائشه خديجه مريم زينب نوره ساره ريم لينا لانا دانه دانا ديما دينا رنا رانيا هاله هناء هبه ليلى ليلي لمى لمياء مها منال ناديه نجلاء
 نوال نسرين رشا روان رزان ريهام رولا ربى رهف سحر سلمى سمر سميره سناء شهد شيماء سهام سهى سميه سعاد تالا تمارا وداد يارا ياسمين زهراء زينه
+ذعار معيض عايض عايد عائض مسفر مطلق مبارك مرزوق مناحي هزاع هذال بتال بداح طراد طلق شافي شليويح ضاري ضيدان عبيد عقاب عقيل عوده غانم فالح فلاح فيحان
+قاسي كساب محسن مجبل مساعد مشاري معاذ ملفي منيف مهنا ناهض نهار هادف هليل ثنيان جابر جبر جديع جمعان حزام حمود خلف دغيم راجح رداد زبن زايد ساير سطام
+عبدالسلام عبدالرزاق عبدالعزيز عبدالقادر عبدالحميد عبدالوهاب عبدالفتاح عبدالغني عبدالمنعم عبدالستار عبدالجبار عبدالواحد عبدالرؤوف عبدالباسط عبدالخالق
+صيته وضحى موضي شيخه منيره بدريه ابتسام تهاني عواطف قماشه خزنه نوير نوره ريوف اثير غاليه مزنه طرفه هيله حصه فوزيه نعيمه لطيفه مشاعل عهود نجلا هيا البندري
 جمانه جنى جنا لولوه لجين غاده غدير عبير افنان عاليه اماني اميره اروى اسماء بيان بشرى دلال دعاء ايمان حصه هيفاء هند جميله جواهر جود خلود
 لبنى ميسون مياده نهله نوف نهى رغد رنده صفاء سماح سوسن شذى شادن وجدان وئام يسرى رحاب نجود العنود عنود مشاعل الجوهره ريما
 `);
@@ -169,9 +179,11 @@ export const CUE_ARABIC = words(`
 /** Words that open a name and belong to it: Abu Omar, أبو محمد, Abdul Rahman, عبد الله. */
 export const LEAD_LATIN = words('abu abou umm abd abdul abdel');
 export const LEAD_ARABIC = words('ابو عبد');
+/** The first half of a given name whose second half is الله: ضيف الله, دخيل الله. */
+export const ALLAH_ARABIC = words('ضيف دخيل عطا جار غرم خلف عوض عطيه حسب سعد عبيد');
 /** Words that join two parts of one name: bin, bint, ibn, Al, El, بن, بنت. */
-export const JOIN_LATIN = words('bin bint ibn al el bou de van von');
-export const JOIN_ARABIC = words('بن بنت ابن');
+export const JOIN_LATIN = words('bin bint ibn al el bou de van von der den da das dos di del della la le ter ten');
+export const JOIN_ARABIC = words('بن بنت ابن ال با');
 
 /** Capitalised words that end a name rather than extend it. */
 export const STOP_LATIN = words(`
@@ -198,7 +210,7 @@ export const PLACE_AFTER_LATIN = words(`
 road rd street st avenue ave highway district tower towers center centre mall hospital clinic university college school academy airport park
 mosque church hotel bank stadium bridge square city complex building station restaurant cafe
 `);
-export const PLACE_BEFORE_ARABIC = words('الملك الامير الاميره الامام شارع طريق حي مستشفى مسجد جامع جامعه مدرسه مطار برج مركز مجمع ميدان دوار كليه');
+export const PLACE_BEFORE_ARABIC = words('الملك الامير الاميره الامام شارع طريق حي مستشفى مسجد جامع جامعه مدرسه مطار برج مركز مجمع ميدان دوار كليه مصرف بنك اوقاف وقف');
 
 /**
  * Al and El open a family name (Al Rashid, El Masri) but also a place or an
@@ -213,3 +225,91 @@ paso salvador nino niño camino jazeera arabiya qaeda alamein
 
 /** One-letter Arabic prefixes that attach to a name: و and, ب with, ل for, ف so, ك like. */
 export const ARABIC_PREFIXES = 'وبلفك';
+
+/**
+ * Saudi and Gulf family names. A family name is the surest sign of a person
+ * whose given name is on no list (ذعار المطيري, Traad Al-Anazi): the word before
+ * it is then hidden with it. No list of families is complete, so a word shaped
+ * like one (ال...ي) also counts after another word; see `familyShape`.
+ */
+export const FAMILY_ARABIC = words(`
+المطيري العتيبي القحطاني الدوسري الغامدي الزهراني العنزي السبيعي البقمي القرني البلوي الجهني الرشيدي الرويلي الشراري الحازمي العسيري اليامي العجمي الهاجري
+الشمري الظفيري الثبيتي الثقفي الخالدي الشهراني الاحمري الصاعدي السهلي الهذلي العصيمي الجعيد الشلوي المقاطي السديري الصبحي المورقي التميمي الراجحي الاحمدي
+الفوزان الخضير العقيل الخميس الفهد السعد العثمان العمر الصالح الحمد الناصر السليمان العبدالله الشايع الحربي المالكي السلمي الشهري المري الجابر الدخيل السيف
+باوزير باجابر باعشن بقشان بادغيش باخشب باسلامه بامحمد باحارث بالحارث بازرعه باعظيم باناجه بادحدح باسودان باقيس بابصيل باجنيد بافقيه باطرفي
+خوجه بخاري فلمبان كردي قطان بخش جمجوم نصيف قباني صبان سندي تركستاني مرزا مالكي عسيري زهراني غامدي قحطاني عتيبي مطيري شمري
+`);
+/** Family names that are also everyday words (الشهري monthly, الحربي military), so they count only right after a given name or an unknown word. */
+export const FAMILY_AMBIGUOUS = words('الشهري الحربي السلمي المالكي مالكي الجابر السيف العمر الصالح السعد الحمد الفهد الناصر الخميس قطان مرزا الدخيل العقيل');
+export const FAMILY_LATIN = words(`
+khoja khojah bukhari felemban filimban kurdi qattan bakhsh jamjoom nassif kabbani sindi turkistani bawazir bajaber baashen bugshan badghaish bakhashab basalamah
+bamuhammad baharith balharith bazaraa banaja badahdah basudan bagais babsail bajunaid bafakih bafaqih batarfi
+rajhi mutairi otaibi qahtani dosari dossary ghamdi zahrani anazi enezi subaie harbi shehri shammari juhani balawi yami ajmi
+`);
+/** Words in the shape of a family name (ال...ي) that are not one. */
+export const NOT_FAMILY_ARABIC = words(`
+النادي الوادي الباقي الماضي التالي الثاني الحالي الاصلي القاضي المحامي الاهالي الاراضي السعودي المالي البنكي المصرفي الحكومي الشخصي التجاري العقاري الفني
+الرئيسي النهائي التنفيذي الرسمي الوطني الدولي الالكتروني الاصطناعي الاجتماعي الاداري القانوني النظامي الداخلي الخارجي المحلي العالمي العربي الاسلامي الطبي الصحي
+التعليمي الجامعي الدراسي اليومي الاسبوعي السنوي الهجري الميلادي الكلي الجزئي الفعلي الحقيقي الاساسي الاحتياطي الاستثماري التأميني الزكوي الخيري الوقفي الجاري
+الاضافي الاجمالي الاولي الفرعي الرقمي التقني الهاتفي البريدي الكتابي الشفهي الودي القضائي الجنائي المدني العسكري السياسي الاقتصادي الصناعي الزراعي الثقافي
+الرياضي الذاتي الذي التي اللي الدوري الثانوي الابتدائي الموالي الاعلامي الصحفي الامني التدريبي الوظيفي المهني البديل الكافي العالي الغالي الاتي
+`);
+/** Words that stand before a family name without being part of the person's name: verbs, and the nouns of ordinary business letters. */
+export const NOT_GIVEN_ARABIC = words(`
+زار قابل راجع كلم سلم شكر وقع قدم سدد دفع طلب ارسل استلم حضر غادر وصل توفي عين رشح ابلغ اخبر افاد ذكر وافق رفض اكد وعد حول سحب اودع
+حساب ملف عقد خطاب رساله طلبات بيانات هويه جوال هاتف بريد عنوان راتب رصيد شيك قرض بطاقه فاتوره دفعه مبلغ اسم توقيع موعد زياره مكتب منزل بيت سياره
+عائله اسره قبيله ال بني ابناء اولاد ورثه مجموعه شركه مؤسسه فرع قسم اداره فريق لجنه مجلس وزير وزاره رئيس مدير نائب مساعده موظف عميل مستفيد مواطن
+مع بين حسب ضد نحو لدى تجاه خلال دون غير بخصوص بشان حول منذ مثل كما اذا هل اين متى كيف لماذا نعم شكرا مرحبا اهلا عزيزي عزيزتي سعاده معالي فضيله حضره
+الاستاذ التقرير خادم حفل يوم شهر سنه عام اول ثاني نظام قطاع مشروع برنامج نموذج منتج خدمه مزايا دعم حق اختصار لقب كنيه رمز علامه استعاده
+`);
+/** Capitalised words that open a sentence or a label before a family or place name, and are no one's given name. */
+export const NOT_GIVEN_LATIN = words(`
+contact call email send write ask tell visit meet pay transfer refund remind invite thank inform notify help check review confirm approve reject call client customer
+beneficiary borrower applicant employee tenant patient student member account letter dear name mister family tribe house sons bank fund group company near via per about
+re subject attention attn cc when where why who how what which while because since after before until unless although however also only just yes no not all some any
+north south east west old new great greater central saudi arabia riyadh jeddah our visiting travel fly
+`);
+
+/** A Latin or Cyrillic word as names-world.ts keeps it: lower case, no accents, ł as l, ß as ss. */
+export function worldKey(n: string): string {
+  if (/^[a-z]+$/.test(n)) return n;
+  // Accents come off Latin letters only: й is a letter of its own, not an и with a mark.
+  if (/\p{Script=Cyrillic}/u.test(n)) return n.normalize('NFC');
+  return n
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[ıłøđßæœəðþ]/g, (c) => PLAIN[c]!);
+}
+const PLAIN: Record<string, string> = { ı: 'i', ł: 'l', ø: 'o', đ: 'd', ß: 'ss', æ: 'ae', œ: 'oe', ə: 'e', ð: 'd', þ: 'th' };
+
+/** A given name from the world list, or a double one: Jean-Baptiste, Anna-Lena. */
+export const isWorldGiven = (n: string): boolean => WORLD_GIVEN.has(worldKey(n)) || (n.includes('-') && WORLD_GIVEN.has(worldKey(n.split('-')[0]!)));
+/** A family name from the world list, or a double one: Garcia-Lopez. */
+export const isWorldFamily = (n: string): boolean => n.split('-').some((w) => WORLD_FAMILY.has(worldKey(w)));
+/** A name that is also an everyday word, a place or a brand, so it needs a second name beside it. */
+export const isWorldMaybe = (n: string): boolean => WORLD_MAYBE.has(worldKey(n));
+export const WORLD_MAYBE_ARABIC = new Set([...words(WORLD_MAYBE_ARABIC_RAW)].filter((n) => n.length >= 3 && ![STOP_ARABIC, CUE_ARABIC, NOT_GIVEN_ARABIC, PLACE_BEFORE_ARABIC].some((s) => s.has(n))));
+for (const n of words(WORLD_GIVEN_ARABIC_RAW)) GIVEN_ARABIC.add(n);
+
+const ENDINGS: [RegExp, string][] = [
+  [/ies$/, 'y'], [/es$/, ''], [/s$/, ''], [/ied$/, 'y'], [/ed$/, ''], [/ed$/, 'e'], [/ing$/, ''], [/ing$/, 'e'], [/ly$/, ''],
+  [/er$/, ''], [/er$/, 'e'], [/ers$/, ''], [/ers$/, 'e'], [/ness$/, ''], [/(.)\1ing$/, '$1'], [/(.)\1ed$/, '$1'],
+];
+/** An everyday English word, in any of its usual endings. */
+export const isEnglish = (n: string): boolean => ENGLISH.has(n) || ENDINGS.some(([end, base]) => end.test(n) && ENGLISH.has(n.replace(end, base)));
+/** A country, a large city or a brand. */
+export const isPlaceOrBrand = (n: string): boolean => PLACES_AND_BRANDS.has(worldKey(n));
+
+const ARABIC_WORDS = words(ARABIC_WORDS_RAW);
+/** An everyday Arabic word, alone or with the letters that attach to one: و, ب, ل, ه, ها, نا, ات. */
+export function isArabicWord(n: string): boolean {
+  const has = (w: string): boolean => (w === n || w.length >= 3) && (ARABIC_WORDS.has(w) || STOP_ARABIC.has(w) || NOT_GIVEN_ARABIC.has(w));
+  const ends = (w: string): boolean => has(w) || /(?:ها|هم|نا|وا|ون|ين|ان|ات|كم|ه|ي|ت)$/.test(w) && has(w.replace(/(?:ها|هم|نا|وا|ون|ين|ان|ات|كم|ه|ي|ت)$/, ''));
+  // Verbs of the present tense: يطلب, تريد, سيدفع, نرجو.
+  return /^س?[يتن]..+/.test(n) || ends(n) || ends(n.slice(1)) && /^[وفبلكا]/.test(n);
+}
+/** Words for a customer in Arabic letters. The unknown word after one is the customer's name: العميل ذعار. */
+export const CUSTOMER_ARABIC = words(`
+العميل العميله المستفيد المستفيده الموظف الموظفه المواطن المواطنه المقيم المقيمه المقترض المقترضه المريض المريضه الطالب الطالبه المتقدم المتقدمه
+الضامن الضامنه الكفيل الوكيل الوكيله المودع المدعو المدعوه للعميل للعميله للمستفيد للمستفيده للموظف للموظفه للمواطن للسيد للسيده للاستاذ للدكتور
+`);

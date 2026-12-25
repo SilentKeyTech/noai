@@ -22,6 +22,7 @@
   th { text-align: left; color: var(--ink2); font: 400 13px var(--font); padding: 8px 10px; border-bottom: 1px solid var(--rule); }
   td { padding: 10px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
   .mono { font: 12px var(--mono); }
+  .nowrap { white-space: nowrap; }
   .bad { color: var(--bad-ink); }
   pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.55 var(--mono); background: var(--pre); border: 1px solid var(--pre-edge); border-radius: 12px; padding: 14px 16px; margin: 10px 0 0; color: var(--pre-ink); }
   #who { display: flex; gap: 10px; align-items: center; }
@@ -60,6 +61,11 @@
   <section class="glass"><h2>People and what they may do</h2>
   <table><thead><tr><th>Name</th><th>Role</th><th>Added</th><th>AI use</th><th>Models</th><th>Real values</th><th></th></tr></thead><tbody id="staff"></tbody></table>
   <div class="dim" style="margin-top:8px;font-size:13px">Paused: every AI call is refused, nothing is sent. Placeholders only: the answer keeps [PERSON_1] and the like, so that person never sees the real values. Changes apply on their next call. Add someone from the machine that runs the gateway: <span class="mono">npm run staff -- add &lt;name&gt;</span></div></section>
+  <section class="glass"><h2>Protected names</h2>
+  <div class="dim" style="font-size:13px;margin-bottom:10px">Names staff added on the chat page. Each is hidden in everybody's messages, however it is usually spelled. The list is kept sealed on this machine.</div>
+  <div id="nameCount" style="font-size:14px"></div>
+  <button class="gw-btn ghost" id="showNames" style="margin-top:10px">Show names</button>
+  <table class="hidden" id="nameTable"><thead><tr><th>Name</th><th>Other spellings</th><th>Added by</th><th>Added</th><th></th></tr></thead><tbody id="names"></tbody></table></section>
   <section class="glass"><h2>Latest 200 calls</h2>
   <table><thead><tr><th>#</th><th>When</th><th>Who</th><th>Model</th><th>Bytes</th><th>Hidden</th><th></th></tr></thead><tbody id="tape"></tbody></table></section>
 </main>
@@ -79,6 +85,16 @@ const row = (...cells) => { const tr = document.createElement('tr'); for (const 
 const chips = (o) => { const s = document.createElement('span'); const k = Object.entries(o || {}); if (!k.length) s.append(el('span', 'nothing', 'dim')); for (const [kind, n] of k) s.append(el('span', `${kind} ×${n}`, 'gw-chip')); return s; };
 
 const modelCell = (e) => { const s = el('span', e.model); if (e.fellBack) { s.append(' '); s.append(el('span', 'fallback', 'gw-chip')); } return s; };
+async function loadNames() {
+  const { names } = await api('GET', '/admin/api/names');
+  $('nameCount').textContent = names.length === 1 ? '1 name' : names.length + ' names';
+  $('showNames').classList.toggle('hidden', !names.length || !$('nameTable').classList.contains('hidden'));
+  $('names').replaceChildren(...names.slice(0, 500).map((n) => {
+    const b = el('button', 'Remove', 'gw-btn danger');
+    b.onclick = async () => { if (confirm('Stop hiding ' + n.name + '?')) { await api('POST', '/admin/api/names/remove', { id: n.id }); loadNames(); } };
+    return row(el('bdi', n.name), el('bdi', n.spellings.join(', ')), n.by, el('span', n.addedAt.slice(0, 10), 'nowrap'), b);
+  }));
+}
 async function load() {
   const s = await api('GET', '/admin/api/summary');
   $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('who').classList.remove('hidden');
@@ -102,6 +118,7 @@ async function load() {
     const real = toggle(a.showReal ? 'Shown, hide' : 'Placeholders only, show', a.showReal ? 'ghost' : 'danger', () => setAccess(p.name, { showReal: !a.showReal }));
     return row(p.name, p.role, p.createdAt.slice(0, 10), use, models, real, act);
   }));
+  await loadNames();
   $('tape').replaceChildren(...s.entries.flatMap((e) => {
     const detail = el('pre'); detail.classList.add('hidden');
     const b = el('button', 'Read what was sent', 'gw-btn ghost');
@@ -122,6 +139,7 @@ async function login() {
 }
 $('go').onclick = login;
 $('password').onkeydown = (e) => { if (e.key === 'Enter') login(); };
+$('showNames').onclick = () => { $('nameTable').classList.remove('hidden'); $('showNames').classList.add('hidden'); };
 $('logout').onclick = async () => { await api('POST', '/admin/api/logout'); location.reload(); };
 load().catch(() => {});
 </script>

@@ -28,6 +28,13 @@
  * mapped to anything, and no generated placeholder takes its name.
  */
 import {
+  ALLAH_ARABIC,
+  FAMILY_AMBIGUOUS,
+  FAMILY_ARABIC,
+  FAMILY_LATIN,
+  NOT_FAMILY_ARABIC,
+  NOT_GIVEN_ARABIC,
+  NOT_GIVEN_LATIN,
   ARABIC_PREFIXES,
   canonName,
   CUE_ARABIC,
@@ -36,6 +43,14 @@ import {
   FILLER_LATIN,
   GIVEN_ARABIC,
   GIVEN_LATIN,
+  WORLD_MAYBE_ARABIC,
+  CUSTOMER_ARABIC,
+  isArabicWord,
+  isEnglish,
+  isPlaceOrBrand,
+  isWorldFamily,
+  isWorldGiven,
+  isWorldMaybe,
   INVISIBLE,
   JOIN_ARABIC,
   JOIN_LATIN,
@@ -546,6 +561,8 @@ interface Token {
   e: number;
   n: string;
   cap: boolean;
+  /** written all in capitals */
+  upper: boolean;
   ar: boolean;
 }
 
@@ -568,12 +585,23 @@ function tokenize(text: string, known: Set<string>): Token[] {
         while (/[\u064B-\u065F\u0670\u0640]/.test(text[cs] ?? '')) cs += 1;
       }
     }
-    out.push({ cs, e: m.index + raw.length, n, cap: !ar && /^\p{Lu}/u.test(raw), ar });
+    out.push({ cs, e: m.index + raw.length, n, cap: !ar && /^\p{Lu}/u.test(raw), upper: !ar && raw.length > 1 && raw === raw.toUpperCase(), ar });
   }
   return out;
 }
 
-const isGiven = (t: Token): boolean => (t.ar ? GIVEN_ARABIC.has(t.n) : GIVEN_LATIN.has(t.n) || GIVEN_LATIN.has(t.n.replace(/['-]/g, '')));
+const isGiven = (t: Token): boolean =>
+  t.ar ? GIVEN_ARABIC.has(t.n) : GIVEN_LATIN.has(t.n) || GIVEN_LATIN.has(t.n.replace(/['-]/g, '')) || (t.cap && !isStop(t) && !PLACE_AL.has(t.n) && isWorldGiven(t.n));
+/**
+ * A capitalised word that is no everyday English word, place or brand. One of
+ * these may be anything (Tadawul, Kubernetes); two in a row (Karthik Subramanian)
+ * are read as a person, whatever country the name is from.
+ */
+const unknownWord = (t: Token): boolean =>
+  !t.ar && t.cap && t.n.length >= (t.upper ? 4 : 3) && !/\d/.test(t.n) && !isStop(t) && !NOT_GIVEN_LATIN.has(t.n) && !PLACE_AFTER_LATIN.has(t.n) && !CUE_LATIN_TITLE.has(t.n) &&
+  !t.n.split("'")[0]!.split('-').some((w) => isEnglish(w) || isPlaceOrBrand(w)) && !PLACE_AL.has(t.n.replace(/^(?:al|el)-/, '')) && !LEAD_LATIN.has(t.n);
+/** A name that is also an everyday word (Rose, Frank, احلام), which counts only beside another name. */
+const maybeName = (t: Token): boolean => (t.ar ? WORLD_MAYBE_ARABIC.has(t.n) : t.cap && !isStop(t) && isWorldMaybe(t.n));
 /** The Arabic article written in Latin script: Al Rashid, El Masri open a family name, and Al-Rashid is one on its own. Al Khobar and Al-Jazeera are not people. */
 const ARTICLE_LATIN = new Set(['al', 'el']);
 const articled = (t: Token): boolean => {
@@ -585,10 +613,51 @@ const isStop = (t: Token): boolean => (t.ar ? STOP_ARABIC.has(t.n) : STOP_LATIN.
 /** A word that can stand as a name after a cue: a capitalised Latin word, or an Arabic word that is not a function word. */
 const nameable = (t: Token): boolean => !isStop(t) && (t.ar ? t.n.length >= 2 : t.cap);
 
+/** A family name on the list, in either script. */
+const isFamily = (t: Token): boolean => (t.ar ? FAMILY_ARABIC.has(t.n) : t.cap && !isStop(t) && (FAMILY_LATIN.has(t.n) || isWorldFamily(t.n)));
+/** A family name, or an Arabic word in the shape of one: ال...ي (المورقي) that is not an everyday adjective. */
+const familyShape = (t: Token): boolean => isFamily(t) || articled(t) || (t.ar && t.n.length >= 6 && t.n.startsWith('ال') && t.n.endsWith('ي') && !NOT_FAMILY_ARABIC.has(t.n));
+
+/** A word that can be the given name in front of a family name, though it is on no list. */
+function couldBeGiven(t: Token): boolean {
+  if (!nameable(t)) return false;
+  if (!t.ar) return t.n.length >= 3 && !NOT_GIVEN_LATIN.has(t.n) && !isEnglish(t.n) && !isPlaceOrBrand(t.n) && !PLACE_AFTER_LATIN.has(t.n) && !PLACE_BEFORE_LATIN.has(t.n);
+  if (t.n.length < 3 || t.n.startsWith('ال') || NOT_GIVEN_ARABIC.has(t.n) || PLACE_BEFORE_ARABIC.has(t.n)) return false;
+  // زارنا, قابلت, حضروا, يشكر: a verb, not a name.
+  return !/(?:نا|وا|ت)$/.test(t.n) && !/^ي/.test(t.n);
+}
+
+/**
+ * A name whose given name is on no list, found by what follows it: a family
+ * name (ذعار المطيري, Traad Al-Anazi, Battal Al Hajri), a compound with الله
+ * (غرم الله الزهراني) or بن (مناحي بن سعد). Returns the last token it is sure of, or -1.
+ */
+function unlistedName(text: string, tok: Token[], i: number): number {
+  const t = tok[i]!;
+  const b = tok[i + 1];
+  if (!b || b.ar !== t.ar || !adjacent(text, t, b)) return -1;
+  const c = tok[i + 2];
+  const third = c && c.ar === t.ar && adjacent(text, b, c) ? c : undefined;
+  if (t.ar && b.n === 'الله' && ALLAH_ARABIC.has(t.n) && third && familyShape(third)) return i + 2;
+  if (maybeName(t) && (maybeName(b) || isGiven(b) || familyShape(b) || unknownWord(b))) return i + 1;
+  if (unknownWord(t)) {
+    if (unknownWord(b) || maybeName(b) || isGiven(b) || isFamily(b)) return i + 1;
+    // Foss van Dongen, Bram van der Berg.
+    let k = i + 1;
+    while (k < i + 3 && tok[k + 1] && JOIN_LATIN.has(tok[k]!.n) && adjacent(text, tok[k]!, tok[k + 1]!)) k += 1;
+    if (k > i + 1 && unknownWord(tok[k]!)) return k;
+  }
+  if (!couldBeGiven(t)) return -1;
+  if (familyShape(b)) return i + 1;
+  if ((t.ar ? b.n === 'بن' : b.n === 'bin' || b.n === 'bint') && third && nameable(third)) return i + 2;
+  if (!t.ar && b.cap && ARTICLE_LATIN.has(b.n) && third && nameable(third) && !PLACE_AL.has(third.n)) return i + 2;
+  return -1;
+}
+
 /** A word that continues a name already started: Haddad, Al-Otaibi, الزهراني, a second given name. */
 function continues(t: Token): boolean {
   if (isStop(t)) return false;
-  if (isGiven(t)) return true;
+  if (isGiven(t) || isFamily(t) || maybeName(t)) return true;
   if (t.ar) return t.n.startsWith('ال') && t.n.length >= 4;
   return t.cap;
 }
@@ -619,7 +688,14 @@ function afterCue(text: string, tok: Token[], i: number): number {
   const t = tok[i]!;
   if (t.ar) {
     const next = tok[i + 1];
-    return CUE_ARABIC.has(t.n) && next?.ar && adjacent(text, t, next, true) && nameable(next) ? i + 1 : -1;
+    if (!next?.ar || !adjacent(text, t, next, true) || !nameable(next)) return -1;
+    // جاري is my neighbour, and also "in progress": جاري التحميل, جاري معالجة الطلب.
+    if (t.n === 'جاري' && (next.n.startsWith('ال') || (isArabicWord(next.n) && !isGiven(next)))) return -1;
+    if (CUE_ARABIC.has(t.n)) return i + 1;
+    // العميل كشوش أحمد: an unknown word between a word for a customer and a name is part of the name.
+    const second = tok[i + 2];
+    const named = !!second?.ar && adjacent(text, next, second) && (isGiven(second) || familyShape(second) || maybeName(second));
+    return named && CUSTOMER_ARABIC.has(t.n) && next.n.length >= 3 && !next.n.startsWith('ال') && !isArabicWord(next.n) ? i + 1 : -1;
   }
   let k = -1;
   if (CUE_LATIN_TITLE.has(t.n)) k = i + 1;
@@ -650,9 +726,16 @@ function findNames(text: string): { key: string; surface: string; from: number; 
       j = i;
     } else {
       const k = afterCue(text, tok, i);
+      const sure = k >= 0 ? -1 : unlistedName(text, tok, i);
       if (k >= 0) {
         start = k;
         j = k;
+      } else if (sure >= 0) {
+        start = i;
+        j = sure;
+      } else if (isFamily(t) && !FAMILY_AMBIGUOUS.has(t.n)) {
+        start = i;
+        j = i;
       }
     }
     if (start < 0) {
@@ -665,8 +748,12 @@ function findNames(text: string): { key: string; surface: string; from: number; 
       if (!b || b.ar !== a.ar || !adjacent(text, a, b)) break;
       const joins = b.ar ? JOIN_ARABIC.has(b.n) : JOIN_LATIN.has(b.n);
       const c = tok[j + 2];
+      const d = tok[j + 3];
       if (joins && c && c.ar === b.ar && adjacent(text, b, c) && (continues(c) || nameable(c))) j += 2;
+      else if (joins && c && d && !b.ar && JOIN_LATIN.has(c.n) && adjacent(text, b, c) && adjacent(text, c, d) && nameable(d)) j += 3;
       else if (continues(b)) j += 1;
+      // محمد كشوش القحطاني: a word on no list, between a name and a family name, is the father's name.
+      else if (b.ar && c?.ar && adjacent(text, b, c) && couldBeGiven(b) && !isArabicWord(b.n) && familyShape(c)) j += 2;
       else break;
     }
     const parts = tok.slice(start, j + 1);

@@ -22,6 +22,7 @@ import { pathToFileURL } from 'node:url';
 import { forwardChat, forwardChatStream, type GatewayConfig, GatewayError, gatewayConfigFromEnv, httpStreamTransport, httpTransport, type StreamTransport, type Transport } from './gate.ts';
 import { noaiHome } from './home.ts';
 import { readLedger, readReceipts, verifyLedger } from './ledger.ts';
+import { NameBook, NameBookError } from './name-book.ts';
 import { knownPeople } from './people.ts';
 import { accessOf, authenticateToken, checkPassword, readStaff, revokeStaff, setAccess } from './staff.ts';
 import { type OpenVault, openVault, readDisclosure, readNotes } from './vault.ts';
@@ -86,6 +87,17 @@ async function readBody(req: IncomingMessage): Promise<string | null> {
   return Buffer.concat(parts).toString('utf8');
 }
 
+/** Every piece of text in a chat request, whatever its shape, to look for listed names in. */
+function textsOf(request: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const m of Array.isArray(request.messages) ? (request.messages as unknown[]) : []) {
+    const content = (m as { content?: unknown } | null)?.content;
+    if (typeof content === 'string') out.push(content);
+    else if (Array.isArray(content)) for (const p of content as ({ text?: unknown } | null)[]) if (typeof p?.text === 'string') out.push(p.text);
+  }
+  return out;
+}
+
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_MAX_FAILS = 5;
@@ -97,6 +109,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
   const models = [...new Set([opts.cfg.model, ...(opts.models ?? [])])];
   const tokens = opts.tokens ?? new Map<string, string>();
   const root = opts.cfg.root;
+  const book = new NameBook(opts.vault, root);
   const sessions = new Map<string, { name: string; expires: number }>();
   const fails = new Map<string, number[]>();
 
@@ -180,6 +193,13 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
       const text = readDisclosure(opts.vault, body[1] ?? '');
       return text === null ? fail(res, 404, 'No sealed copy of that receipt.') : send(res, 200, { body: text });
     }
+    if (path === '/admin/api/names' && req.method === 'GET') return send(res, 200, { names: await book.list() });
+    if (path === '/admin/api/names/remove' && req.method === 'POST') {
+      const raw = await readBody(req);
+      const b = raw === null ? null : (JSON.parse(raw) as { id?: unknown });
+      if (!b || typeof b.id !== 'string') return fail(res, 400, 'Which name?');
+      return (await book.remove(b.id)) ? send(res, 200, { ok: true }) : fail(res, 404, 'No such name.');
+    }
     if (path === '/admin/api/revoke' && req.method === 'POST') {
       const raw = await readBody(req);
       const b = raw === null ? null : (JSON.parse(raw) as { name?: unknown });
@@ -213,6 +233,37 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
       }
     }
     return fail(res, 404, 'Not found.');
+  };
+
+  /**
+   * The names a member of staff wants hidden. A name is hidden in everybody's
+   * messages, but only the person who added it, and an admin, can read it here.
+   */
+  const names = async (req: IncomingMessage, res: ServerResponse, path: string, client: string): Promise<void> => {
+    const one = /^\/v1\/names\/([\w-]+)(\/spellings)?$/.exec(path);
+    if (path === '/v1/names' && req.method === 'GET') return send(res, 200, { names: await book.list(client) });
+    if (one && !one[2] && req.method === 'DELETE') return (await book.remove(one[1]!, client)) ? send(res, 200, { ok: true }) : fail(res, 404, 'No such name on your list.');
+    if (req.method !== 'POST' || (path !== '/v1/names' && !one?.[2])) return fail(res, one || path === '/v1/names' ? 405 : 404, 'Not found.');
+    const raw = await readBody(req);
+    if (raw === null) return fail(res, 413, 'Request too large.');
+    let b: { names?: unknown; spelling?: unknown } | null;
+    try {
+      b = JSON.parse(raw) as typeof b;
+    } catch {
+      return fail(res, 400, 'The body is not valid JSON.');
+    }
+    try {
+      if (one) {
+        if (typeof b?.spelling !== 'string') return fail(res, 400, 'Which spelling?');
+        const n = await book.addSpelling(one[1]!, client, b.spelling);
+        return n ? send(res, 200, { name: n }) : fail(res, 404, 'No such name on your list.');
+      }
+      if (typeof b?.names !== 'string') return fail(res, 400, 'names is text, one name on each line.');
+      return send(res, 200, await book.add(client, b.names));
+    } catch (e) {
+      if (e instanceof NameBookError) return fail(res, 400, e.message);
+      throw e;
+    }
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -251,6 +302,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
       if (req.method !== 'GET') return fail(res, 405, 'Use GET.', { allow: 'GET' });
       return send(res, 200, { object: 'list', data: mine.map((id) => ({ id, object: 'model', created: 0, owned_by: 'noai-gateway' })) });
     }
+    if (path === '/v1/names' || path.startsWith('/v1/names/')) return names(req, res, path, client);
     if (path !== '/v1/chat/completions') return fail(res, 404, 'Not found.');
     if (req.method !== 'POST') return fail(res, 405, 'Use POST.', { allow: 'POST' });
 
@@ -271,7 +323,9 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
     const shown = { showReal: access.showReal };
 
     // Names are re-read per request, so a contact added to the vault is hidden from the next call.
-    const known = knownPeople(readNotes(opts.vault));
+    // So is the list of protected names: one added a moment ago is hidden in this call, for everybody.
+    const vaulted = knownPeople(readNotes(opts.vault));
+    const known = { ...vaulted, people: [...vaulted.people, ...(await book.find(textsOf(request)))] };
     if (request.stream === true) {
       const id = `chatcmpl-${randomBytes(9).toString('base64url')}`;
       const created = Math.floor(Date.now() / 1000);
