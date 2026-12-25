@@ -380,3 +380,33 @@ describe('passwords, PINs and keys by their label', () => {
     ]) assert.equal(redact(t).text, t);
   });
 });
+
+describe('names from anywhere', () => {
+  const gone = (text: string, name: string): void => {
+    const out = redact(text).text;
+    for (const w of name.split(' ')) assert.ok(!out.includes(w), `${name}: ${out}`);
+  };
+
+  it('hides names on the world list, and names on no list by their shape', () => {
+    for (const n of ['Karthik Subramanian', 'Oluwaseun Adebayo', 'Želislava Horáková', 'Sjors van der Berg', 'Nguyen Thi Hoa', 'Zorvane Quillimbo', 'Дмитрий Соколов']) {
+      gone(`Please send the statement to ${n} before Thursday.`, n);
+      gone(`${n} asked about the loan.`, n);
+    }
+  });
+
+  it('hides a less common Saudi name by its family name', () => {
+    for (const n of ['ذعار المطيري', 'خزنة الشهراني', 'غرم الله الزهراني', 'جزاء المورقي', 'محمد كشوش القحطاني']) gone(`نرجو تحويل المبلغ إلى حساب ${n} قبل نهاية الشهر.`, n);
+    for (const n of ['Traad Al-Anazi', 'Battal Al Hajri', 'Shujaa bin Manahi Al-Otaibi']) gone(`Write a letter to ${n} about the request.`, n);
+  });
+
+  it('leaves ordinary letters, places and products readable', () => {
+    for (const s of [
+      'The Monthly Report is due on Thursday. Please Call the branch in Al-Khobar.',
+      'Riyadh Bank and Toyota Finance opened a branch in Kuwait City.',
+      'Murabaha and Tawarruq rates, IBAN and SWIFT codes, SAMA rules.',
+      'Our Customer Care team will reply. Rose prices went up, and Frank advice helps.',
+      'المستفيد من الخدمة يقدم الطلب الإلكتروني. جاري التحميل. الراتب الشهري يصرف في نهاية كل شهر.',
+      'العميل متأخر في السداد والعميل الجديد يريد فتح حساب.',
+    ]) assert.equal(redact(s).text, s);
+  });
+});

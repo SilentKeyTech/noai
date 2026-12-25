@@ -26,7 +26,28 @@
   .foot { max-width: 820px; margin: 8px auto 0; color: var(--ink3); font-size: 12px; }
   #tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
+  #names { flex: 1; min-height: 0; overflow: auto; border-radius: 20px; padding: 28px 24px 40px; overscroll-behavior: contain; }
+  #names .in { max-width: 820px; margin: 0 auto; display: grid; gap: 16px; }
+  #names h2 { font: 400 24px/1.25 var(--font); color: var(--ink); margin: 0; }
+  #names p { margin: 0; color: var(--ink2); font-size: 15px; line-height: 1.6; max-width: 64ch; }
+  #names textarea { width: 100%; min-height: 120px; max-height: 40vh; resize: vertical; line-height: 1.7; }
+  #names .acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  #said { font-size: 14px; line-height: 1.6; color: var(--ink); }
+  #said:empty { display: none; }
+  .listhead { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: 18px; margin-top: 6px; }
+  .listhead h3 { font: 400 17px var(--font); color: var(--ink); margin: 0; }
+  #find { width: min(240px, 100%); }
+  .person { background: var(--answer); border: 1px solid var(--sub-edge); border-radius: 16px; padding: 14px 18px; display: grid; gap: 10px; }
+  .person .top { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
+  .person .nm { font-size: 17px; color: var(--ink); overflow-wrap: anywhere; }
+  .person .sp { display: flex; flex-wrap: wrap; gap: 6px; }
+  .person .sp .gw-chip { margin: 0; font-size: 13px; unicode-bidi: isolate; }
+  .person form { border: 0; padding: 0; display: flex; gap: 8px; }
+  .person form input { flex: 1; min-width: 0; }
+  .link { background: none; border: 0; padding: 6px 0; font: 400 13.5px var(--font); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+
   @media (max-width: 640px) {
+    #names { padding: 20px 14px 32px; }
     body { padding: 10px; gap: 10px; }
     .gw-head { padding: 12px 14px; }
     .gw-head h1 { font-size: 20px; }
@@ -44,7 +65,7 @@
 <body>
 <header class="glass gw-head">
   <h1>NOAI+</h1><span class="sub"><strong>It delivers what it cannot see.</strong> The AI writes the answer. NOAI+ hides the names on this company's machine before they leave, and puts them back when the answer returns.</span>
-  <span class="right"><span id="themes"></span><span class="hidden" id="tools"><select class="gw-field" id="model" aria-label="Model"></select><button class="gw-btn ghost" id="newChat">New chat</button><button class="gw-btn ghost" id="signOut">Sign out</button></span></span>
+  <span class="right"><span id="themes"></span><span class="hidden" id="tools"><select class="gw-field" id="model" aria-label="Model"></select><button class="gw-btn ghost" id="toNames">Protected names</button><button class="gw-btn ghost" id="newChat">New chat</button><button class="gw-btn ghost" id="signOut">Sign out</button></span></span>
 </header>
 
 <div id="login" class="glass">
@@ -54,6 +75,17 @@
   <div class="gw-err" id="loginErr"></div>
   <div class="note" style="color:var(--ink2);font-size:13px">Your token was given to you by whoever runs this gateway. It is kept only in this browser tab.</div>
 </div>
+
+<div id="names" class="glass hidden"><div class="in">
+  <h2>Who should the AI never see?</h2>
+  <p>Write the names of your customers, one on each line, in Arabic or English. NOAI+ saves each one with its other spellings and hides it in every message from now on, yours and your colleagues'.</p>
+  <textarea class="gw-field" id="newNames" dir="auto" aria-label="Names, one on each line" placeholder="مسفر الأحمري&#10;Maria Santos"></textarea>
+  <div class="acts"><button class="gw-btn" id="saveNames">Save names</button><button class="gw-btn ghost" id="toChat">Go to chat</button></div>
+  <div id="said" role="status"></div>
+  <div class="listhead"><h3 id="count"></h3><input class="gw-field" id="find" type="search" dir="auto" placeholder="Find a name" aria-label="Find a name"></div>
+  <div id="people" style="display:grid;gap:12px"></div>
+  <p style="font-size:13px">The list is kept sealed on this company's machine and never sent to the AI. Only you and an admin can read the names you add.</p>
+</div></div>
 
 <div id="chat" class="glass hidden">
   <div id="log"><div class="wrap" id="wrap"><div class="empty" id="empty">Ask anything. Names, phone numbers, IDs, addresses, dates of birth and medical terms are hidden before the AI sees your message, and put back in its answer.</div></div></div>
@@ -94,10 +126,83 @@ async function enter() {
   if (!r || !r.ok) { token = ''; store.del('noai_token'); $('loginErr').textContent = r && r.status === 401 ? 'That token was not accepted.' : 'Could not reach the gateway.'; return false; }
   const j = await r.json();
   $('model').replaceChildren(...j.data.map((m) => { const o = el('option', '', m.id); o.value = m.id; return o; }));
-  $('login').classList.add('hidden'); $('chat').classList.remove('hidden'); $('tools').classList.remove('hidden');
-  $('input').focus();
+  $('login').classList.add('hidden'); $('tools').classList.remove('hidden');
   return true;
 }
+
+// The two screens after signing in: the names to protect, then the chat.
+let people = [];
+const SHOWN = 100;
+function show(screen) {
+  $('names').classList.toggle('hidden', screen !== 'names');
+  $('chat').classList.toggle('hidden', screen !== 'chat');
+  $('toNames').classList.toggle('hidden', screen === 'names');
+  $('newChat').classList.toggle('hidden', screen === 'names');
+  $('model').classList.toggle('hidden', screen === 'names');
+  (screen === 'names' ? $('newNames') : $('input')).focus();
+}
+async function namesApi(method, path, body) {
+  const r = await fetch('/v1/names' + path, { method, headers: headers(), body: body ? JSON.stringify(body) : undefined }).catch(() => null);
+  if (!r) throw new Error('Could not reach the gateway. Nothing was saved.');
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || r.statusText);
+  return j;
+}
+const say = (lines, bad) => { $('said').className = bad ? 'gw-err' : ''; $('said').replaceChildren(...lines.map((l) => { const d = el('div', '', l); d.dir = 'auto'; return d; })); };
+const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+function drawPeople() {
+  $('count').textContent = people.length ? count(people.length, 'name', 'names') + ' on your list' : 'No names on your list yet';
+  $('find').classList.toggle('hidden', people.length < 6);
+  const q = $('find').value.trim().toLowerCase();
+  const match = people.filter((p) => !q || [p.name, ...p.spellings].some((s) => s.toLowerCase().includes(q)));
+  $('people').replaceChildren(...match.slice(0, SHOWN).map((p) => {
+    const card = el('div', 'person');
+    const top = el('div', 'top'); const nm = el('bdi', 'nm', p.name);
+    const gone = el('button', 'link', 'Remove'); gone.type = 'button'; gone.setAttribute('aria-label', 'Remove ' + p.name);
+    // Two presses: a name taken off by mistake would go to the AI.
+    gone.onclick = async () => {
+      if (gone.dataset.sure !== 'yes') { gone.dataset.sure = 'yes'; gone.textContent = 'Stop hiding this name?'; gone.onblur = () => { delete gone.dataset.sure; gone.textContent = 'Remove'; }; return; }
+      try { await namesApi('DELETE', '/' + p.id); people = people.filter((x) => x.id !== p.id); say(['Removed from your list.']); drawPeople(); } catch (e) { say([e.message], true); }
+    };
+    top.append(nm, gone);
+    const sp = el('div', 'sp'); for (const s of p.spellings) { const c = el('bdi', 'gw-chip', s); sp.append(c); }
+    const more = el('button', 'link', 'Add a nickname or spelling'); more.type = 'button'; more.style.justifySelf = 'start';
+    more.onclick = () => {
+      const f = el('form'); const i = el('input', 'gw-field'); i.dir = 'auto'; i.placeholder = 'Another way this person is written'; i.setAttribute('aria-label', i.placeholder);
+      const b = el('button', 'gw-btn', 'Save');
+      f.append(i, b); more.replaceWith(f); i.focus();
+      f.onsubmit = async (e) => {
+        e.preventDefault(); if (!i.value.trim()) return;
+        try { const j = await namesApi('POST', '/' + p.id + '/spellings', { spelling: i.value }); p.spellings = j.name.spellings; say(['Spelling saved.']); drawPeople(); } catch (x) { say([x.message], true); }
+      };
+    };
+    card.append(top); if (p.spellings.length) card.append(sp); card.append(more);
+    return card;
+  }), ...(match.length > SHOWN ? [el('p', '', 'Showing ' + SHOWN + ' of ' + match.length + '. Search to see the rest.')] : []));
+}
+async function loadNames() { try { people = (await namesApi('GET', '')).names; } catch (e) { say([e.message], true); } drawPeople(); }
+async function saveNames() {
+  const text = $('newNames').value; if (!text.trim()) { $('newNames').focus(); return; }
+  $('saveNames').disabled = true;
+  try {
+    const r = await namesApi('POST', '', { names: text });
+    people = [...r.added.slice().reverse(), ...people];
+    const lines = [];
+    if (r.added.length) lines.push(count(r.added.length, 'name', 'names') + ' saved with ' + count(r.added.reduce((n, p) => n + p.spellings.length, 0), 'other spelling', 'other spellings') + '. Hidden from now on.');
+    if (r.already.length) lines.push('Already protected: ' + r.already.slice(0, 5).join(', ') + (r.already.length > 5 ? ' and ' + (r.already.length - 5) + ' more' : '') + '.');
+    for (const x of r.refused.slice(0, 5)) lines.push('Not saved: ' + x.line + '. ' + x.why);
+    if (r.refused.length > 5) lines.push('And ' + (r.refused.length - 5) + ' more not saved.');
+    // What was not saved stays in the box to be put right.
+    $('newNames').value = r.refused.map((x) => x.line).join('\n');
+    say(lines); drawPeople();
+  } catch (e) { say([e.message], true); }
+  $('saveNames').disabled = false;
+}
+$('saveNames').onclick = saveNames;
+$('newNames').onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveNames(); };
+$('find').oninput = drawPeople;
+$('toChat').onclick = () => show('chat');
+$('toNames').onclick = () => { if (controller) return; show('names'); loadNames(); };
 
 async function send(text) {
   history.push({ role: 'user', content: text });
@@ -143,7 +248,7 @@ async function send(text) {
   controller = null; $('send').disabled = false; $('stop').classList.add('hidden'); $('input').focus();
 }
 
-$('go').onclick = async () => { token = $('token').value.trim(); if (token && await enter()) { store.set('noai_token', token); $('token').value = ''; } };
+$('go').onclick = async () => { token = $('token').value.trim(); if (token && await enter()) { store.set('noai_token', token); $('token').value = ''; show('names'); loadNames(); } };
 $('token').onkeydown = (e) => { if (e.key === 'Enter') $('go').click(); };
 $('form').onsubmit = (e) => { e.preventDefault(); const t = $('input').value.trim(); if (!t || controller) return; $('input').value = ''; $('input').style.height = ''; send(t); };
 $('input').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('form').requestSubmit(); } };
@@ -151,7 +256,7 @@ $('input').oninput = () => { const t = $('input'); t.style.height = 'auto'; t.st
 $('stop').onclick = () => controller && controller.abort();
 $('newChat').onclick = () => { if (controller) controller.abort(); history = []; $('wrap').replaceChildren(el('div', 'empty', 'New chat. Nothing from the last one is kept.')); $('wrap').firstChild.id = 'empty'; };
 $('signOut').onclick = () => { store.del('noai_token'); location.reload(); };
-if (token) enter();
+if (token) enter().then((ok) => ok && show('chat'));
 </script>
 </body>
 </html>
