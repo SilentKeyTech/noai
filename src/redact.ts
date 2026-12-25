@@ -71,6 +71,8 @@ import {
   isLowerAlFamily,
   isLowerName,
   isLowerUnknown,
+  isSpelledFamily,
+  isSpelledGiven,
   CUSTOMER_ARABIC,
   isArabicWord,
   isBorrowed,
@@ -94,6 +96,7 @@ import {
   STOP_LATIN,
   normToken,
 } from './names.ts';
+import { locateScriptNames, withoutOwnScripts } from './script-names.ts';
 
 interface Rule {
   kind: string;
@@ -615,13 +618,19 @@ function tokenize(text: string, known: Set<string>): Token[] {
         while (/[\u064B-\u065F\u0670\u0640]/.test(text[cs] ?? '')) cs += 1;
       }
     }
+    // لـكريستينا, بـحساب: a prefix drawn out with a tatweel says itself that it is one.
+    const drawn = ar && cs === m.index ? /^[وبلفك]\u0640+(?=[\u0621-\u064A]{2})/.exec(raw) : null;
+    if (drawn) {
+      cs += drawn[0].length;
+      n = normToken(raw.slice(drawn[0].length));
+    }
     out.push({ cs, e: m.index + raw.length, n, cap: !ar && /^\p{Lu}/u.test(raw), upper: !ar && raw.length > 1 && raw === raw.toUpperCase(), ar });
   }
   return out;
 }
 
 const isGiven = (t: Token): boolean =>
-  t.ar ? GIVEN_ARABIC.has(t.n) : GIVEN_LATIN.has(t.n) || GIVEN_LATIN.has(t.n.replace(/['-]/g, '')) || ((t.cap || (t.n.length >= 5 && isLowerUnknown(t.n))) && !isStop(t) && !PLACE_AL.has(t.n) && isWorldGiven(t.n));
+  t.ar ? GIVEN_ARABIC.has(t.n) : GIVEN_LATIN.has(t.n) || GIVEN_LATIN.has(t.n.replace(/['-]/g, '')) || ((t.cap || (t.n.length >= 5 && isLowerUnknown(t.n))) && !isStop(t) && !PLACE_AL.has(t.n) && isWorldGiven(t.n)) || (t.cap && !isStop(t) && isSpelledGiven(t.n));
 /**
  * A capitalised word that is no everyday English word, place or brand. One of
  * these may be anything (Tadawul, Kubernetes); two in a row (Karthik Subramanian)
@@ -644,7 +653,7 @@ const isStop = (t: Token): boolean => (t.ar ? STOP_ARABIC.has(t.n) : STOP_LATIN.
 const nameable = (t: Token): boolean => !isStop(t) && (t.ar ? t.n.length >= 2 : t.cap);
 
 /** A family name on the list, in either script. */
-const isFamily = (t: Token): boolean => (t.ar ? FAMILY_ARABIC.has(t.n) : t.cap && !isStop(t) && (FAMILY_LATIN.has(t.n) || isWorldFamily(t.n)));
+const isFamily = (t: Token): boolean => (t.ar ? FAMILY_ARABIC.has(t.n) : t.cap && !isStop(t) && (FAMILY_LATIN.has(t.n) || isWorldFamily(t.n) || isSpelledFamily(t.n)));
 /** A family name, or an Arabic word in the shape of one: ال...ي (المورقي) that is not an everyday adjective. */
 const familyShape = (t: Token): boolean => isFamily(t) || articled(t) || (t.ar && t.n.length >= 6 && t.n.startsWith('ال') && t.n.endsWith('ي') && !NOT_FAMILY_ARABIC.has(t.n));
 
@@ -870,9 +879,9 @@ function findNames(text: string): { key: string; surface: string; from: number; 
 export function findPeople(text: string): string[] {
   const first = stripped(text);
   const asFound = (p: Prepared): Found[] =>
-    findNames(p.text).map((f) => {
+    [...findNames(withoutOwnScripts(p.text)), ...locateScriptNames([p.text])[0]!].map((f) => {
       const [from, to] = placed(p, f.from, f.to);
-      return { from, to, kind: 'PERSON', key: f.key, value: f.surface };
+      return { from, to, kind: 'PERSON', key: f.key, value: p.text.slice(f.from, f.to) };
     });
   const names = first.at ? union(text, asFound(first), asFound(spaced(text))) : asFound(first);
   return [...new Set(names.map((f) => f.value!))];
@@ -931,7 +940,7 @@ function redactNames(texts: string[], people: string[], same: [string, string][]
     if (!surface.has(o)) surface.set(o, other.trim());
     stands.set(o, n);
   }
-  for (const t of texts) for (const f of findNames(t)) if (!surface.has(f.key)) surface.set(f.key, f.surface);
+  for (const t of texts) for (const f of findNames(withoutOwnScripts(t))) if (!surface.has(f.key)) surface.set(f.key, f.surface);
   if (surface.size === 0) return texts.map(() => []);
 
   // A shorter name that sits inside exactly one longer one (Al Saud in Mohammed
@@ -1001,9 +1010,12 @@ function splitAtInvisible(original: string, f: Found): Found[] {
 function findAll(prepped: Prepared[], opts: RedactOptions): Found[][] {
   const structured = prepped.map((p) => redactStructured(p.text));
   const companies = redactCompanies(structured.map((s) => s.blanked));
-  const names = redactNames(structured.map((s, i) => blank(s.blanked, companies[i]!)), opts.people ?? [], opts.same ?? []);
+  const left = structured.map((s, i) => blank(s.blanked, companies[i]!));
+  // Names the owner listed or taught first, then the ones found in Cyrillic, Hindi, Chinese and the rest in what is left.
+  const names = redactNames(left, opts.people ?? [], opts.same ?? []);
+  const scripts = locateScriptNames(left.map((t, i) => blank(t, names[i]!)), opts.people ?? []).map((at) => at.map((f): Found => ({ from: f.from, to: f.to, kind: 'PERSON', key: f.key, value: f.surface })));
   return prepped.map((p, i) =>
-    [...structured[i]!.found, ...companies[i]!, ...names[i]!]
+    [...structured[i]!.found, ...companies[i]!, ...names[i]!, ...scripts[i]!]
       .map((f) => {
         const [from, to] = placed(p, f.from, f.to);
         return { ...f, from, to, value: f.value ?? p.original.slice(from, to) };

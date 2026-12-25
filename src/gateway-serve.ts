@@ -25,6 +25,7 @@ import { bearer, unexpected } from './http-safe.ts';
 import { readLedger, readReceipts, verifyLedger } from './ledger.ts';
 import { lookFor } from './look.ts';
 import { NameBook, NameBookError } from './name-book.ts';
+import { loadNameModel, type NameModel } from './name-model.ts';
 import { knownPeople } from './people.ts';
 import { accessOf, authenticateToken, checkPassword, readStaff, revokeStaff, setAccess, StaffError } from './staff.ts';
 import { type OpenVault, openVault, readDisclosure, readNotes } from './vault.ts';
@@ -42,6 +43,8 @@ export interface GatewayServerOptions {
   allowedOrigins?: string[];
   transport?: Transport;
   streamTransport?: StreamTransport;
+  /** Finds people from the sentence around them, on this machine. Without it the lists and rules work alone. */
+  nameModel?: NameModel | null;
 }
 
 /** "amal:secret,omar:secret" -> name to secret. Secrets must be long enough to resist guessing. */
@@ -333,7 +336,12 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
     // Names are re-read per request, so a contact added to the vault is hidden from the next call.
     // So is the list of protected names: one added a moment ago is hidden in this call, for everybody.
     const vaulted = knownPeople(readNotes(opts.vault));
-    const known = { ...vaulted, people: [...vaulted.people, ...(await book.find(textsOf(request)))] };
+    const texts = textsOf(request);
+    // A call too large to be forwarded is refused further on, so it is not worth the model's time.
+    const readable = texts.reduce((n, t) => n + t.length, 0) <= opts.cfg.maxPayloadBytes;
+    // If the model fails the call fails with it: staff were promised it reads every message.
+    const read = opts.nameModel && readable ? await opts.nameModel.find(texts) : [];
+    const known = { ...vaulted, people: [...vaulted.people, ...(await book.find(texts)), ...read] };
     if (request.stream === true) {
       const id = `chatcmpl-${randomBytes(9).toString('base64url')}`;
       const created = Math.floor(Date.now() / 1000);
@@ -397,9 +405,11 @@ async function main(): Promise<void> {
   const list = (name: string): string[] => (process.env[name] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const host = process.env.NOAI_GATEWAY_HOST ?? '127.0.0.1';
   const port = Number(process.env.NOAI_GATEWAY_PORT ?? 7794);
-  createGatewayServer({ vault, cfg, tokens, models: list('NOAI_GATEWAY_MODELS'), allowedOrigins: list('NOAI_GATEWAY_ALLOWED_ORIGINS') }).listen(port, host, () => {
+  const nameModel = process.env.NOAI_NAME_MODEL === 'off' ? null : await loadNameModel();
+  createGatewayServer({ vault, cfg, tokens, models: list('NOAI_GATEWAY_MODELS'), allowedOrigins: list('NOAI_GATEWAY_ALLOWED_ORIGINS'), nameModel }).listen(port, host, () => {
     console.log(`NOAI gateway on http://${host}:${String(port)}/v1  (data in ${root})`);
     console.log(`Forwarding to ${new URL(cfg.baseUrl).host} for ${String(tokens.size + people.length)} person(s): ${[...tokens.keys(), ...people.map((p) => p.name)].join(', ')}`);
+    console.log(nameModel ? `Names: lists, spelling and ${nameModel.name}, on this machine` : 'Names: lists and spelling. Run `npm run name-model` once to add the model that finds names from the sentence.');
     if (cfg.fallback) console.log(`Fallback: ${cfg.fallback.model} at ${new URL(cfg.fallback.baseUrl).host}, when the main upstream fails or sends nothing within ${String(cfg.fallbackAfterMs)} ms`);
     else if (process.env.NOAI_GATEWAY_FALLBACK_UPSTREAM) console.log('Warning: NOAI_GATEWAY_FALLBACK_UPSTREAM is set but NOAI_GATEWAY_FALLBACK_KEY is not, so there is no fallback.');
     console.log(`Receipts page: http://${host}:${String(port)}/admin${people.some((p) => p.role === 'admin') ? '' : '   (no admin yet: npm run staff -- add <name> --admin)'}`);
