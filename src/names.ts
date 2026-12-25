@@ -353,6 +353,9 @@ export const isLowerAlFamily = (n: string): boolean =>
 WORLD_GIVEN.delete('ramadan');
 WORLD_FAMILY.delete('ramadan');
 WORLD_MAYBE.delete('ramadan');
+// The software, not the Czech Jiří.
+WORLD_GIVEN.delete('jira');
+WORLD_FAMILY.delete('jira');
 
 // ---------------------------------------------------------------- Arab names in Latin letters
 

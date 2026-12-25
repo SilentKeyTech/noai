@@ -17,7 +17,7 @@ const root = new URL('../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, 
 const ext = join(root, 'extension');
 const lib = join(ext, 'lib');
 /** the shared modules the extension needs from src/: what redact.ts imports, and nothing that touches Node */
-const SHARED = ['names-world', 'names-more', 'names-arab', 'name-engine', 'names', 'redact'];
+const SHARED = ['names-world', 'names-more', 'names-arab', 'name-engine', 'names-scripts', 'script-names', 'names', 'redact'];
 
 async function transpile(from: string, to: string): Promise<void> {
   const src = await readFile(from, 'utf8');

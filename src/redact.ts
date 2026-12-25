@@ -96,6 +96,7 @@ import {
   STOP_LATIN,
   normToken,
 } from './names.ts';
+import { locateScriptNames, withoutOwnScripts } from './script-names.ts';
 
 interface Rule {
   kind: string;
@@ -878,9 +879,9 @@ function findNames(text: string): { key: string; surface: string; from: number; 
 export function findPeople(text: string): string[] {
   const first = stripped(text);
   const asFound = (p: Prepared): Found[] =>
-    findNames(p.text).map((f) => {
+    [...findNames(withoutOwnScripts(p.text)), ...locateScriptNames([p.text])[0]!].map((f) => {
       const [from, to] = placed(p, f.from, f.to);
-      return { from, to, kind: 'PERSON', key: f.key, value: f.surface };
+      return { from, to, kind: 'PERSON', key: f.key, value: p.text.slice(f.from, f.to) };
     });
   const names = first.at ? union(text, asFound(first), asFound(spaced(text))) : asFound(first);
   return [...new Set(names.map((f) => f.value!))];
@@ -939,7 +940,7 @@ function redactNames(texts: string[], people: string[], same: [string, string][]
     if (!surface.has(o)) surface.set(o, other.trim());
     stands.set(o, n);
   }
-  for (const t of texts) for (const f of findNames(t)) if (!surface.has(f.key)) surface.set(f.key, f.surface);
+  for (const t of texts) for (const f of findNames(withoutOwnScripts(t))) if (!surface.has(f.key)) surface.set(f.key, f.surface);
   if (surface.size === 0) return texts.map(() => []);
 
   // A shorter name that sits inside exactly one longer one (Al Saud in Mohammed
@@ -1009,9 +1010,12 @@ function splitAtInvisible(original: string, f: Found): Found[] {
 function findAll(prepped: Prepared[], opts: RedactOptions): Found[][] {
   const structured = prepped.map((p) => redactStructured(p.text));
   const companies = redactCompanies(structured.map((s) => s.blanked));
-  const names = redactNames(structured.map((s, i) => blank(s.blanked, companies[i]!)), opts.people ?? [], opts.same ?? []);
+  const left = structured.map((s, i) => blank(s.blanked, companies[i]!));
+  // Names the owner listed or taught first, then the ones found in Cyrillic, Hindi, Chinese and the rest in what is left.
+  const names = redactNames(left, opts.people ?? [], opts.same ?? []);
+  const scripts = locateScriptNames(left.map((t, i) => blank(t, names[i]!)), opts.people ?? []).map((at) => at.map((f): Found => ({ from: f.from, to: f.to, kind: 'PERSON', key: f.key, value: f.surface })));
   return prepped.map((p, i) =>
-    [...structured[i]!.found, ...companies[i]!, ...names[i]!]
+    [...structured[i]!.found, ...companies[i]!, ...names[i]!, ...scripts[i]!]
       .map((f) => {
         const [from, to] = placed(p, f.from, f.to);
         return { ...f, from, to, value: f.value ?? p.original.slice(from, to) };
