@@ -550,13 +550,15 @@ export async function forwardChatStream(
   onPiece: (text: string, model: string) => void,
   transport: StreamTransport = httpStreamTransport,
   known: RedactOptions = {},
-  access: { showReal?: boolean } = {},
+  /** onBody is given the exact redacted body just before it is sent */
+  access: { showReal?: boolean; onBody?: (body: string) => void } = {},
 ): Promise<GatewayStreamResult> {
   const started = Date.now();
   if (!cfg.apiKey) throw new GatewayError('The gateway has no upstream key (NOAI_GATEWAY_KEY or NEBIUS_API_KEY). Nothing was sent.', 503);
   const { body, model, counts, map: hidden } = gatewayBody(req, cfg, known, true);
   const map = access.showReal === false ? new Map<string, string>() : hidden;
   checkBudget(body, cfg);
+  access.onBody?.(body);
 
   const attempt = async (up: GatewayUpstream, body: string, fellBack: boolean, canFallBack: boolean): Promise<GatewayStreamResult> => {
     const model = up.model;
