@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NOAI+ chat</title>
 <link rel="stylesheet" href="/gateway-themes.css">
+<link rel="stylesheet" href="/gateway-look.css">
 <script src="/gateway-themes.js"></script>
 <style>
   body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: 16px 20px; gap: 14px; }
@@ -65,8 +66,18 @@
 <body>
 <header class="glass gw-head">
   <h1>NOAI+</h1><span class="sub"><strong>It delivers what it cannot see.</strong> The AI writes the answer. NOAI+ hides the names on this company's machine before they leave, and puts them back when the answer returns.</span>
-  <span class="right"><span id="themes"></span><span class="hidden" id="tools"><select class="gw-field" id="model" aria-label="Model"></select><button class="gw-btn ghost" id="toNames">Protected names</button><button class="gw-btn ghost" id="newChat">New chat</button><button class="gw-btn ghost" id="signOut">Sign out</button></span></span>
+  <span class="right"><span id="themes"></span><span class="hidden" id="tools"><select class="gw-field" id="model" aria-label="Model"></select><button class="gw-btn ghost hidden" id="lookBtn"></button><button class="gw-btn ghost" id="toNames">Protected names</button><button class="gw-btn ghost" id="newChat">New chat</button><button class="gw-btn ghost" id="signOut">Sign out</button></span></span>
 </header>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="seal" viewBox="0 0 24 24"><path d="M12 2l2.6 2.2 3.4-.2.7 3.3 2.8 1.9-1.4 3.1 1.4 3.1-2.8 1.9-.7 3.3-3.4-.2L12 22l-2.6-2.2-3.4.2-.7-3.3-2.8-1.9 1.4-3.1-1.4-3.1 2.8-1.9.7-3.3 3.4.2z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 12.2l2.7 2.7L16 9.6" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol></svg>
+<header class="guest"><div class="guest-band">
+  <svg class="lattice" aria-hidden="true"><defs><pattern id="khatam" width="72" height="72" patternUnits="userSpaceOnUse"><g fill="none" stroke="#FFFFFF" stroke-opacity=".2" stroke-width="1"><rect x="18" y="18" width="36" height="36"/><rect x="18" y="18" width="36" height="36" transform="rotate(45 36 36)"/><path d="M36 0v10.5M36 61.5V72M0 36h10.5M61.5 36H72M0 0l18 18M72 0L54 18M0 72l18-18M72 72L54 54"/><circle cx="36" cy="36" r="9"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#khatam)"/></svg>
+  <div class="guest-in">
+    <div class="guest-us"><svg viewBox="212 212 600 600" aria-hidden="true"><circle cx="512" cy="512" r="300" fill="#161616"/><path d="M327 482 Q512 598 697 482 C640 556 580 601 512 601 C444 601 384 556 327 482 Z" fill="#FF4B1F"/></svg><div><b>NOAI+</b><span>It delivers what it cannot see.</span></div></div>
+    <div class="guest-bar" id="guestTools"></div>
+    <div class="guest-them"><small>Prepared for</small><b id="guestName"></b><i id="guestArabic" lang="ar" dir="rtl"></i></div>
+  </div>
+</div><div class="guest-note"><span id="guestNote"></span></div></header>
 
 <div id="login" class="glass">
   <h2>Sign in</h2>
@@ -105,6 +116,7 @@ const $ = (id) => document.getElementById(id);
 const store = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} }, del: (k) => { try { sessionStorage.removeItem(k); } catch {} } };
 let token = store.get('noai_token') || '';
 let history = [];
+const EMPTY = $('empty').textContent;
 let controller = null;
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -118,6 +130,93 @@ function add(role, text, cls = '') {
   $('log').scrollTop = $('log').scrollHeight;
   return { m, t };
 }
+
+// The guest look, when this gateway has one for whoever signed in. Off until they press its button.
+let look = null;
+const guest = () => document.documentElement.dataset.look === 'guest';
+const PLACEHOLDER = /(\[[A-Z][A-Z_]*_\d+\])/;
+const hiddenValues = new Set();
+async function loadLook() {
+  const r = await fetch('/v1/look', { headers: headers() }).catch(() => null);
+  look = r && r.ok ? (await r.json()).look : null;
+  $('lookBtn').classList.toggle('hidden', !look);
+  if (!look) return;
+  $('guestName').textContent = look.name; $('guestArabic').textContent = look.nameArabic || '';
+  $('guestNote').textContent = 'A demonstration by Silent Key Technologies with made-up data. Not a product of ' + look.name + '.';
+  for (const [k, v] of Object.entries(look.colors)) document.documentElement.style.setProperty('--g-' + k, v);
+  setLook(store.get('noai_look') === 'on');
+}
+function setLook(on) {
+  if (on) document.documentElement.dataset.look = 'guest'; else delete document.documentElement.dataset.look;
+  store.set('noai_look', on ? 'on' : 'off');
+  $('lookBtn').textContent = on ? 'Plain NOAI+' : look.name + ' look';
+  (on ? $('guestTools') : document.querySelector('.gw-head .right')).append($('tools'));
+  if (!history.length) blank();
+}
+function blank(text) {
+  hiddenValues.clear();
+  if (!guest()) { const e = el('div', 'empty', text || EMPTY); e.id = 'empty'; $('wrap').replaceChildren(e); return; }
+  const s = el('div', 'stage'); s.id = 'empty';
+  const h = el('h2', '', 'The AI writes the letter.'); h.append(el('em', '', 'It never learns who it is for.'));
+  const cards = el('div', 'starters');
+  for (const x of look.starters) {
+    const b = el('button', 'starter'); b.type = 'button'; b.dir = 'auto'; b.append(el('b', '', x.label), el('span', '', x.text));
+    b.onclick = () => { $('input').value = x.text; $('input').oninput(); $('input').focus(); };
+    cards.append(b);
+  }
+  s.append(h, el('p', '', 'Names, IDs, IBANs and phone numbers are replaced before the AI gets the message, and put back when the answer returns.'), cards);
+  $('wrap').replaceChildren(s);
+}
+/** Text with some of its parts marked. */
+function marked(p, parts) { p.replaceChildren(...parts.filter((x) => x.t).map((x) => { if (!x.on) return document.createTextNode(x.t); const m = el('mark'); m.append(el('bdi', '', x.t)); return m; })); }
+/** The parts of what was written that became placeholders, found by lining it up with what was sent. */
+function lineUp(wrote, sent) {
+  const bits = sent.split(PLACEHOLDER); const out = []; let at = 0;
+  for (let i = 0; i < bits.length; i += 2) {
+    const next = bits[i]; const found = next ? wrote.indexOf(next, at) : i === bits.length - 1 ? wrote.length : at;
+    if (found < 0) return [{ t: wrote }];
+    if (found > at) { const v = wrote.slice(at, found); out.push({ t: v, on: true }); if (v.trim().length > 1) hiddenValues.add(v.trim()); }
+    out.push({ t: next }); at = found + next.length;
+  }
+  if (at < wrote.length) out.push({ t: wrote.slice(at), on: true });
+  return out;
+}
+function markValues(text) {
+  const vals = [...hiddenValues].sort((a, b) => b.length - a.length).map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!vals.length) return [{ t: text }];
+  return text.split(new RegExp('(' + vals.join('|') + ')')).map((t, i) => ({ t, on: i % 2 === 1 }));
+}
+/** Follow the answer down, but never past the pair it belongs to: that is what people came to see. */
+function keep() {
+  const box = [...$('wrap').querySelectorAll('.trade')].at(-1); const log = $('log');
+  if (box) log.scrollTop += box.getBoundingClientRect().top - log.getBoundingClientRect().top - 18;
+}
+function addTrade(wrote) {
+  $('empty')?.remove();
+  const box = el('div', 'trade'); const mine = el('div', 'mine'); const theirs = el('div', 'theirs wait');
+  const a = el('p', '', wrote); const b = el('p', '', 'Hiding what is private…'); a.dir = b.dir = 'auto';
+  mine.append(el('h4', '', 'What you wrote'), a); theirs.append(el('h4', '', 'What the AI received'), b);
+  box.append(mine, theirs); $('wrap').append(box); keep();
+  return {
+    sent(text) { theirs.classList.remove('wait'); marked(a, lineUp(wrote, text)); marked(b, text.split(PLACEHOLDER).map((t, i) => ({ t, on: i % 2 === 1 }))); b.querySelectorAll('mark').forEach((m, i) => { m.style.animationDelay = i * 70 + 'ms'; }); keep(); },
+    failed() { if (theirs.classList.contains('wait')) { b.textContent = 'Nothing was sent.'; } },
+  };
+}
+function addReply() {
+  const m = el('div', 'reply'); const t = el('p'); t.dir = 'auto'; m.append(el('h4', '', 'What came back to you'), t); $('wrap').append(m); return { m, t };
+}
+const KIND = { PERSON: ['name', 'names'], ID: ['ID', 'IDs'], IBAN: ['IBAN', 'IBANs'], PHONE: ['phone number', 'phone numbers'], EMAIL: ['email', 'emails'], CARD: ['card number', 'card numbers'], SECRET: ['password', 'passwords'] };
+function sealed(receipt) {
+  const d = el('div', 'sealed'); const b = el('b');
+  const NS = 'http://www.w3.org/2000/svg'; const s = document.createElementNS(NS, 'svg'); s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS(NS, 'use'); u.setAttribute('href', '#seal'); s.append(u);
+  b.append(s, 'Receipt ' + receipt.seq + ', signed');
+  const kinds = Object.entries(receipt.redactions || {}).map(([k, n]) => n + ' ' + (KIND[k] ? KIND[k][n === 1 ? 0 : 1] : k.toLowerCase().replaceAll('_', ' ')));
+  d.append(b, el('span', '', kinds.length ? 'Hidden from the AI: ' + kinds.join(', ') : 'Nothing needed hiding'));
+  if (receipt.fellBack) d.append(el('span', '', 'Answered by the fallback, ' + receipt.model));
+  return d;
+}
+
 const headers = () => ({ 'content-type': 'application/json', authorization: 'Bearer ' + token });
 
 async function enter() {
@@ -127,6 +226,7 @@ async function enter() {
   const j = await r.json();
   $('model').replaceChildren(...j.data.map((m) => { const o = el('option', '', m.id); o.value = m.id; return o; }));
   $('login').classList.add('hidden'); $('tools').classList.remove('hidden');
+  await loadLook();
   return true;
 }
 
@@ -206,13 +306,15 @@ $('toNames').onclick = () => { if (controller) return; show('names'); loadNames(
 
 async function send(text) {
   history.push({ role: 'user', content: text });
-  add('user', text);
-  const out = add('assistant', '');
+  const g = guest();
+  const trade = g ? addTrade(text) : (add('user', text), null);
+  const out = g ? addReply() : add('assistant', '');
+  if (g) out.m.classList.add('hidden');
   $('send').disabled = true; $('stop').classList.remove('hidden');
   controller = new AbortController();
   let reply = '', receipt = null, failed = null;
   try {
-    const r = await fetch('/v1/chat/completions', { method: 'POST', headers: headers(), signal: controller.signal, body: JSON.stringify({ model: $('model').value, stream: true, messages: history }) });
+    const r = await fetch('/v1/chat/completions', { method: 'POST', headers: { ...headers(), ...(g ? { 'x-noai-show-sent': '1' } : {}) }, signal: controller.signal, body: JSON.stringify({ model: $('model').value, stream: true, messages: history }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error?.message || r.statusText); }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
     for (;;) {
@@ -226,18 +328,21 @@ async function send(text) {
         if (!data || data === '[DONE]') continue;
         const j = JSON.parse(data);
         if (j.error) throw new Error(j.error.message);
+        if (j.noai_sent && trade) trade.sent(j.noai_sent);
         if (j.noai) receipt = j.noai;
         const c = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-        if (c) { reply += c; out.t.textContent = reply; $('log').scrollTop = $('log').scrollHeight; }
+        if (c) { reply += c; out.m.classList.remove('hidden'); out.t.textContent = reply; if (!g) $('log').scrollTop = $('log').scrollHeight; }
       }
     }
   } catch (e) {
     failed = e.name === 'AbortError' ? 'Stopped.' : e.message;
   }
   if (reply) history.push({ role: 'assistant', content: reply }); else history.pop();
-  if (!reply) out.m.remove();
+  if (!reply) { out.m.remove(); trade?.failed(); }
+  else if (g) marked(out.t, markValues(reply));
   if (failed) add('assistant', failed, 'err');
-  if (receipt) {
+  if (receipt && g) { out.m.append(sealed(receipt)); keep(); }
+  else if (receipt) {
     const n = el('div', 'note');
     const kinds = Object.entries(receipt.redactions || {});
     n.append(document.createTextNode('Receipt #' + receipt.seq + (receipt.fellBack ? ' · answered by the fallback, ' + receipt.model : '') + ' · hidden before sending: '));
@@ -254,8 +359,10 @@ $('form').onsubmit = (e) => { e.preventDefault(); const t = $('input').value.tri
 $('input').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('form').requestSubmit(); } };
 $('input').oninput = () => { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; };
 $('stop').onclick = () => controller && controller.abort();
-$('newChat').onclick = () => { if (controller) controller.abort(); history = []; $('wrap').replaceChildren(el('div', 'empty', 'New chat. Nothing from the last one is kept.')); $('wrap').firstChild.id = 'empty'; };
-$('signOut').onclick = () => { store.del('noai_token'); location.reload(); };
+$('newChat').onclick = () => { if (controller) controller.abort(); history = []; blank('New chat. Nothing from the last one is kept.'); };
+// A chat on screen keeps the look it was written in, so changing look starts a new one.
+$('lookBtn').onclick = () => { if (controller) return; history = []; setLook(!guest()); };
+$('signOut').onclick = () => { store.del('noai_token'); store.del('noai_look'); location.reload(); };
 if (token) enter().then((ok) => ok && show('chat'));
 </script>
 </body>
