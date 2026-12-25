@@ -32,9 +32,18 @@ import {
   ALLAH_ARABIC,
   GIVEN_FOREIGN_ARABIC,
   GREETINGS,
+  CITY_AFTER,
+  CITY_BEFORE,
+  CITY_OR_GIVEN,
   COMPOUND_FIRST,
   CONSTRUCT_FIRST,
   CONSTRUCT_SECOND,
+  PERSON_VERB_AFTER_ARABIC,
+  PERSON_VERB_AFTER_LATIN,
+  PERSON_VERB_ARABIC,
+  PERSON_VERB_BEFORE_LATIN,
+  PRODUCT_ARABIC,
+  PRODUCT_LATIN,
   RAHMAN_FIRST,
   isForeignShaped,
   isGluedFamily,
@@ -656,7 +665,7 @@ function couldBeGiven(t: Token): boolean {
 function unlistedName(text: string, tok: Token[], i: number): number {
   const t = tok[i]!;
   const b = tok[i + 1];
-  if (!b || b.ar !== t.ar || !adjacent(text, t, b)) return -1;
+  if (!b || b.ar !== t.ar || !adjacent(text, t, b) || PRODUCT_LATIN.has(b.n) || PRODUCT_ARABIC.has(b.n)) return -1;
   const c = tok[i + 2];
   const third = c && c.ar === t.ar && adjacent(text, b, c) ? c : undefined;
   if (t.ar && b.n === 'الله' && ALLAH_ARABIC.has(t.n) && third && familyShape(third)) return i + 2;
@@ -679,11 +688,11 @@ function unlistedName(text: string, tok: Token[], i: number): number {
   if (t.ar && b.n === 'الرحمن' && RAHMAN_FIRST.has(t.n)) return i + 1;
   if (t.ar && maybeName(t) && (b.n === 'بن' || b.n === 'ولد') && third && nameable(third)) return i + 2;
   // شاهد أفريدي, كوثر بوشارب: a first name that is also a word, then a family name that is nothing else.
-  if (t.ar && maybeName(t) && ((FAMILY_AFTER_ARABIC.has(b.n) && !isArabicWord(b.n)) || isGluedFamily(b.n) || soundsForeign(b.n) || isForeignShaped(b.n))) return i + 1;
+  if (t.ar && maybeName(t) && ((FAMILY_AFTER_ARABIC.has(b.n) && !isEverydayArabic(b.n)) || isGluedFamily(b.n) || soundsForeign(b.n) || isForeignShaped(b.n))) return i + 1;
   // مانوج نوفاك: two words on no list that both sound like names from elsewhere.
-  if (t.ar && soundsGiven(t.n) && !isStop(b) && (soundsForeign(b.n) || isForeignShaped(b.n) || isGiven(b) || (FAMILY_AFTER_ARABIC.has(b.n) && !isArabicWord(b.n)))) return i + 1;
+  if (t.ar && soundsGiven(t.n) && !isStop(b) && (soundsForeign(b.n) || isForeignShaped(b.n) || isGiven(b) || (FAMILY_AFTER_ARABIC.has(b.n) && !isEverydayArabic(b.n)))) return i + 1;
   // كومارا سانغاكارا: neither word was built in Arabic, or one was not and the other is a name.
-  if (t.ar && isForeignShaped(t.n) && (isForeignShaped(b.n) || isGiven(b) || maybeName(b) || (FAMILY_AFTER_ARABIC.has(b.n) && !isArabicWord(b.n)) || soundsForeign(b.n))) return i + 1;
+  if (t.ar && isForeignShaped(t.n) && (isForeignShaped(b.n) || isGiven(b) || maybeName(b) || (FAMILY_AFTER_ARABIC.has(b.n) && !isEverydayArabic(b.n)) || soundsForeign(b.n))) return i + 1;
   if (t.ar && t.n.length >= 4 && !t.n.startsWith('ال') && !isStop(t) && !isArabicWord(t.n) && !isBorrowed(t.n) && isForeignShaped(b.n)) return i + 1;
   if (!couldBeGiven(t)) return -1;
   if (familyShape(b)) return i + 1;
@@ -694,7 +703,7 @@ function unlistedName(text: string, tok: Token[], i: number): number {
 
 /** A word that continues a name already started: Haddad, Al-Otaibi, الزهراني, a second given name. */
 function continues(t: Token): boolean {
-  if (isStop(t)) return false;
+  if (isStop(t) || PRODUCT_LATIN.has(t.n) || PRODUCT_ARABIC.has(t.n)) return false;
   if (isGiven(t) || isFamily(t) || maybeName(t)) return true;
   if (t.ar) return (t.n.startsWith('ال') && t.n.length >= 4 && !isPlainWithArticle(t.n)) || FAMILY_AFTER_ARABIC.has(t.n);
   return t.cap || isLowerName(t.n) || isLowerAlFamily(t.n);
@@ -745,6 +754,32 @@ function afterCue(text: string, tok: Token[], i: number): number {
   return !cand.ar && adjacent(text, prev, cand, true) && nameable(cand) ? k : -1;
 }
 
+/** اتصلت وفاء, call Grace back, Mark asked: a first name that is also a word, beside what only a person does. */
+function besideVerb(text: string, tok: Token[], i: number): boolean {
+  const t = tok[i]!;
+  if ((!maybeName(t) && !(t.ar && soundsGiven(t.n))) || t.n.length < 3) return false;
+  const a = tok[i - 1];
+  const b = tok[i + 1];
+  const before = !!a && a.ar === t.ar && adjacent(text, a, t) && (t.ar ? PERSON_VERB_ARABIC : PERSON_VERB_BEFORE_LATIN).has(a.n);
+  const after = !!b && b.ar === t.ar && adjacent(text, t, b);
+  if (before) return !after || !PRODUCT_LATIN.has(b!.n);
+  return after && (t.ar ? PERSON_VERB_AFTER_ARABIC : PERSON_VERB_AFTER_LATIN).has(b!.n);
+}
+
+/** Our offices in Austin and Charlotte, the Victoria branch, the Pearl Savings Account, باقة ربيع الادخارية: a lone first name that is something else here. */
+function notHere(text: string, tok: Token[], i: number): boolean {
+  const t = tok[i]!;
+  const near = (a?: Token, b?: Token): boolean => !!a && !!b && a.ar === b.ar && adjacent(text, a, b);
+  const next = near(t, tok[i + 1]) ? tok[i + 1]!.n : '';
+  if (t.ar) return PRODUCT_ARABIC.has(next);
+  if (PRODUCT_LATIN.has(next)) return isEnglish(t.n);
+  if (!CITY_OR_GIVEN.has(t.n)) return false;
+  if (CITY_AFTER.has(next)) return true;
+  let k = i;
+  while (k > 1 && (tok[k - 1]!.n === 'and' || tok[k - 1]!.n === 'or') && tok[k - 2]!.cap && near(tok[k - 2], tok[k - 1])) k -= 2;
+  return near(tok[k - 1], tok[k]) && CITY_BEFORE.has(tok[k - 1]!.n);
+}
+
 /** Pass one: find every name in one prepared text, as a normalised key, its surface form and where it sits. */
 function findNames(text: string): { key: string; surface: string; from: number; to: number }[] {
   const tok = tokenize(text, new Set());
@@ -772,7 +807,7 @@ function findNames(text: string): { key: string; surface: string; from: number; 
       } else if (sure >= 0) {
         start = i;
         j = sure;
-      } else if (isFamily(t) && !FAMILY_AMBIGUOUS.has(t.n)) {
+      } else if ((isFamily(t) && !FAMILY_AMBIGUOUS.has(t.n)) || besideVerb(text, tok, i)) {
         start = i;
         j = i;
       }
@@ -808,6 +843,10 @@ function findNames(text: string): { key: string; surface: string; from: number; 
     }
     const after = tok[start + 1];
     if (start === i && CONSTRUCT_FIRST.has(tok[start]!.n) && after?.ar && adjacent(text, tok[start]!, after) && (isPlainWithArticle(after.n) || CONSTRUCT_SECOND.has(after.n))) {
+      i += 1;
+      continue;
+    }
+    if (j === start && start === i && notHere(text, tok, i)) {
       i += 1;
       continue;
     }

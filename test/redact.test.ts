@@ -413,6 +413,12 @@ describe('names from anywhere', () => {
       gone(`وصل طلب ${n} إلى الفرع أمس.`, n);
   });
 
+  it('hides a first name that is also a word, beside what only a person does', () => {
+    for (const n of ['وفاء', 'حسن', 'هيلدا']) gone(`اتصلت ${n} بالفرع أمس.`, n);
+    for (const n of ['Grace', 'Hope', 'Mark']) gone(`Please call ${n} back about the loan.`, n);
+    for (const s of ['Hope this helps. The grace period is ten days.', 'Please call Customer Care before noon.', 'سددت كامل المبلغ أمس.', 'وفاء بالتزاماتها، دفعت الشركة القسط.']) assert.equal(redact(s).text, s);
+  });
+
   it('leaves borrowed words, places and the word after a first name readable', () => {
     for (const s of [
       'البرنامج الإلكتروني يدعم الدفع عبر الهاتف الذكي.',
@@ -421,6 +427,10 @@ describe('names from anywhere', () => {
       'الهدف زيادة رضا العملاء بنسبة عشرين بالمئة.',
       'صباح الخير، نود اعتماد الطلب اليوم.',
       'عمر الحساب أقل من ستة أشهر.',
+      'باقة ربيع الادخارية متاحة حتى نهاية مارس.',
+      'لدينا بشرى سارة لعملائنا، تحية طيبة وبعد،',
+      'Branches close for Eid Al-Adha, and the Pearl Savings Account pays monthly.',
+      'The Victoria branch closed, and our offices in Austin and Charlotte will merge.',
     ]) assert.equal(redact(s).text, s);
     assert.match(redact('محمد استعرض الطلب مع المدير.').text, /^\[PERSON_1\] استعرض الطلب مع المدير\.$/);
     assert.match(redact('استلم يوسف بطاقته البلاستيكية من الفرع.').text, /\[PERSON_1\] بطاقته البلاستيكية/);

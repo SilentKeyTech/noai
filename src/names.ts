@@ -196,6 +196,7 @@ hotel mall center centre dear hi hello thanks regards best please note notes pho
 
 /** Arabic words that often follow a cue word and are not names: said, in, from, has, his number... */
 export const STOP_ARABIC = words(`
+مدير مديره المدير المديره رئيس الرئيس
 قال قالت يقول تقول في من على الى عن مع هو هي هم كان كانت يكون عنده عندها عندي لديه لديها اسمه اسمها و او ان لا لم لن ما هذا هذه ذلك تلك
 سوف سيكون يريد تريد يحب تحب رقم رقمه رقمها عيد ميلاد عمره عمرها يعمل تعمل جاء جاءت ذهب ذهبت اتصل اتصلت يسكن تسكن الان اليوم غدا امس كل
 بعد قبل عند حتى ايضا جدا لكن ثم قد
@@ -352,7 +353,7 @@ WORLD_FAMILY.delete('ramadan');
 WORLD_MAYBE.delete('ramadan');
 export const ALLAH_ALONE = words('ضيف عطا غرم دخيل');
 /** Greetings made of two words that are also names. */
-export const GREETINGS = new Set(['رمضان كريم', 'رمضان مبارك', 'عيد مبارك', 'عيد سعيد', 'eid mubarak', 'eid saeed'].map((g) => g.split(' ').map(normToken).join(' ')));
+export const GREETINGS = new Set(['رمضان كريم', 'رمضان مبارك', 'عيد مبارك', 'عيد سعيد', 'eid mubarak', 'eid saeed', 'eid al adha', 'eid al-adha', 'eid al fitr', 'eid al-fitr', 'بشرى سارة', 'تحية طيبة'].map((g) => g.split(' ').map(normToken).join(' ')));
 /**
  * An unknown Arabic word that does not look built the Arabic way: no
  * participle, verb or plural. Said only of a word right after a first name.
@@ -494,3 +495,18 @@ export const isPlainWithArticle = (n: string): boolean => /^ال.{3,}/.test(n) &
 /** First names that mean something with an everyday word after them: رضا العملاء, عمر الحساب, رياض الأطفال. */
 export const CONSTRUCT_FIRST = words('رضا تهاني رياض توفيق كمال سعد عمر هبه امل احلام نور صباح جمال فرح وفاء اماني امان سلام نجاح كرم');
 export const CONSTRUCT_SECOND = words('الاوضاع الاجسام الاطفال الموظفين الخير النور الشمس الكهرباء العمليات الاصول المستفيدين المستخدمين المتعاملين الجمهور المراجعين');
+/** What a bank sells or issues. It ends a name, and after a word such as Pearl it shows there was none. */
+export const PRODUCT_LATIN = words('account accounts savings card cards fund funds deposit deposits loan loans plan plans package bundle certificate certificates rewards');
+export const PRODUCT_ARABIC = words('الادخاريه الادخاري الاستثماريه الاستثماري الائتمانيه الائتماني');
+/** Cities that are also first names. Read as the city after "in", or before "branch". */
+export const CITY_OR_GIVEN = words('victoria austin charlotte sanaa florence sydney paris madison jackson savannah adelaide verona siena chelsea brooklyn houston dallas phoenix santiago carolina georgia');
+export const CITY_BEFORE = words('in near across');
+export const CITY_AFTER = words('branch branches office offices airport station street road');
+/** What only a person does or has done to them. A first name that is also a word counts beside one: اتصلت وفاء, Grace called. */
+export const PERSON_VERB_ARABIC = words(`
+اتصل اتصلت ابلغ ابلغت ابلغنا اخبر اخبرت اخبرنا حضر حضرت زار زارت زارنا زارتنا راجعت راجعنا راجعتنا وعد وعدت وعدنا وعدتنا سال سالت سالنا سالتنا اشتكي اشتكت شكرت طلبت اشعرنا هاتف هاتفت
+`);
+export const PERSON_VERB_AFTER_ARABIC = words('اتصل اتصلت ابلغ ابلغت حضر حضرت زار زارت طلبت اشتكي اشتكت يرغب ترغب يريد تريد تطلب سددت وقعت استلمت فقدت يشتكي تشتكي يستفسر تستفسر يقول تقول تسال يسال');
+export const PERSON_VERB_BEFORE_LATIN = words('call called tell told ask asked email emailed remind reminded inform informed contact contacted phone phoned met notify notified thank');
+export const PERSON_VERB_AFTER_LATIN = words('called asked wants wanted said says needs signed lost paid complained phoned visited replied emailed requested applied forgot moved lives works');
+
