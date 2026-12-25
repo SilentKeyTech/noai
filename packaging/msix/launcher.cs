@@ -8,6 +8,7 @@
 // survives reinstalling the app and is never inside the package's own folder.
 //
 // Built by packaging/msix/build.ts with the C# compiler that ships with Windows.
+// noai.csproj is only for code scanning and editors.
 using System;
 using System.Diagnostics;
 using System.IO;

@@ -20,6 +20,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { sha256 } from './crypto.ts';
+import { bearer } from './http-safe.ts';
 
 export type Role = 'admin' | 'staff';
 
@@ -47,6 +48,9 @@ export interface StaffRecord {
   createdAt: string;
   revokedAt?: string;
 }
+
+/** Something the admin asked for that is not valid. Its message is written for them, so it can be shown. */
+export class StaffError extends Error {}
 
 export const staffPath = (root: string): string => join(root, 'staff.json');
 
@@ -110,7 +114,7 @@ export async function setAccess(root: string, name: string, patch: { paused?: bo
   if (patch.models !== undefined) {
     const ids = [...new Set((patch.models ?? []).map((m) => m.trim()).filter(Boolean))];
     const bad = ids.find((m) => !MODEL_ID.test(m));
-    if (bad !== undefined) throw new Error(`"${bad.slice(0, 40)}" is not a model id.`);
+    if (bad !== undefined) throw new StaffError(`"${bad.slice(0, 40)}" is not a model id.`);
     if (ids.length) next.models = ids;
     else delete next.models;
   }
@@ -127,7 +131,7 @@ const same = (a: string, b: string): boolean => {
 
 /** The person this bearer token belongs to, or null. Every record is compared, in constant time. */
 export async function authenticateToken(root: string, header: string | undefined): Promise<{ name: string; role: Role; access: ReturnType<typeof accessOf> } | null> {
-  const token = /^Bearer\s+(.+)$/i.exec(header ?? '')?.[1];
+  const token = bearer(header);
   if (!token) return null;
   const given = sha256(token);
   let found: StaffRecord | null = null;
