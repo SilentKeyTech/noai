@@ -28,7 +28,7 @@ export const NAME_MODEL = {
   tokenizer: 'decima-pii-tokenizer.json',
   tokenizerSha256: '4379fe7f4a7af10b1ac15ffc8ae90f446f92082393699e9dd54b8c3b5ec0abad',
   /** Tokens read at once, the two markers included, and how far each window moves on. */
-  window: 256,
+  atOnce: 256,
   stride: 192,
   /** The least the model must be sure of a name, from 0 to 1. */
   sure: 0.8,
@@ -235,7 +235,7 @@ export async function loadNameModel(dir = modelDir()): Promise<NameModel | null>
   const one = async (text: string): Promise<{ from: number; to: number }[]> => {
     const tokens = tokenizer.encode(text);
     const n = tokens.length;
-    const w = NAME_MODEL.window - 2;
+    const w = NAME_MODEL.atOnce - 2;
     const best = new Array<number>(n).fill(-1);
     const sure = new Array<number>(n).fill(0);
     const begins = new Array<boolean>(n).fill(false);

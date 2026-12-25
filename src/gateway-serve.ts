@@ -23,6 +23,7 @@ import { forwardChat, forwardChatStream, type GatewayConfig, GatewayError, gatew
 import { noaiHome } from './home.ts';
 import { bearer, unexpected } from './http-safe.ts';
 import { readLedger, readReceipts, verifyLedger } from './ledger.ts';
+import { lookFor } from './look.ts';
 import { NameBook, NameBookError } from './name-book.ts';
 import { loadNameModel, type NameModel } from './name-model.ts';
 import { knownPeople } from './people.ts';
@@ -275,6 +276,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
     const path = (req.url ?? '').split('?')[0] ?? '';
     if (path === '/admin' || path.startsWith('/admin/')) return admin(req, res, path);
     const asset = path === '/gateway-themes.css' ? ['text/css; charset=utf-8', 'gateway-themes.css']
+      : path === '/gateway-look.css' ? ['text/css; charset=utf-8', 'gateway-look.css']
       : path === '/gateway-themes.js' ? ['text/javascript; charset=utf-8', 'gateway-themes.js']
       : path === '/tenor-sans.woff2' ? ['font/woff2', 'tenor-sans.woff2']
       : null;
@@ -306,6 +308,10 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
     if (path === '/v1/models') {
       if (req.method !== 'GET') return fail(res, 405, 'Use GET.', { allow: 'GET' });
       return send(res, 200, { object: 'list', data: mine.map((id) => ({ id, object: 'model', created: 0, owned_by: 'noai-gateway' })) });
+    }
+    if (path === '/v1/look') {
+      if (req.method !== 'GET') return fail(res, 405, 'Use GET.', { allow: 'GET' });
+      return send(res, 200, { look: await lookFor(root, client) });
     }
     if (path === '/v1/names' || path.startsWith('/v1/names/')) return names(req, res, path, client);
     if (path !== '/v1/chat/completions') return fail(res, 404, 'Not found.');
@@ -349,13 +355,20 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
         res.write(event({ role: 'assistant', content: '' }));
       };
+      // The page can ask to see the writer's own last message as the AI gets it, with every hidden value already replaced.
+      const showSent = (body: string): void => {
+        const sent = (JSON.parse(body) as { messages: { role: string; content: unknown }[] }).messages.filter((m) => m.role === 'user').at(-1)?.content;
+        if (typeof sent !== 'string') return;
+        begin();
+        res.write(event({}, null, { noai_sent: sent }));
+      };
       try {
         const r = await forwardChatStream(opts.vault, opts.cfg, request, client, (text, answering) => {
           // The model that is actually writing, which is the fallback's if the main upstream failed first.
           model = answering;
           begin();
           res.write(event({ content: text }));
-        }, streamTransport, known, shown);
+        }, streamTransport, known, { ...shown, ...(req.headers['x-noai-show-sent'] === '1' ? { onBody: showSent } : {}) });
         model = r.model;
         begin();
         res.end(`${event({}, r.finishReason ?? 'stop', { noai: { receiptId: r.signed.receipt.receiptId, seq: r.entry.seq, payloadHash: r.signed.receipt.payloadHash, redactions: r.redactions, model: r.model, ...(r.fellBack ? { fellBack: true } : {}) } })}data: [DONE]\n\n`);
