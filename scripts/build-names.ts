@@ -121,7 +121,7 @@ console.log('CHINESE_WORDS'.padEnd(24), String(zhWords.length));
 // ---- Japanese and Korean
 const jaWords = await common('ja');
 const kanji = /^(?:\p{Script=Han}|々|ヶ|ノ)+$/u;
-emit('JAPANESE_FAMILY', 'Family names in kanji', minus([...faker.ja_JP!.family, ...labels('family', ['ja'], /^[\p{Script=Han}々ヶノ]{2,4}$/u)].filter((w) => kanji.test(w) && w.length >= 2), jaWords));
+emit('JAPANESE_FAMILY', 'Family names in kanji', [...new Set([...faker.ja_JP!.family.filter((w) => kanji.test(w) && w.length >= 2), ...minus(labels('family', ['ja'], /^[\p{Script=Han}々ヶノ]{2,4}$/u).filter((w) => kanji.test(w)), jaWords)])]);
 emit('JAPANESE_GIVEN', 'First names in kanji and hiragana', minus([...faker.ja_JP!.given, ...labels('given', ['ja'], /^(?:[\p{Script=Han}々]{1,3}|\p{Script=Hiragana}{2,4}|[\p{Script=Han}]{1,2}\p{Script=Hiragana}{1,2})$/u)].filter((w) => !/^\p{Script=Katakana}+$/u.test(w)), jaWords));
 const koWords = await common('ko');
 emit('KOREAN_GIVEN', 'First names of two syllables', [...faker.ko_KR!.given, ...minus(labels('given', ['ko'], /^\p{Script=Hangul}{2}$/u), koWords)]);

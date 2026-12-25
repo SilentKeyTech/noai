@@ -27,6 +27,20 @@ The name and word lists in src/names-world.ts are taken from:
 
   most-common-words-by-language, MIT License.
 
+The names and words in src/names-scripts.ts are taken by scripts/build-names.ts from:
+
+  Wikidata (https://www.wikidata.org), CC0 1.0 Universal, public domain. Labels
+  of the items that are given names or family names, fetched 25 December 2026.
+
+  Faker for Python (https://github.com/joke2k/faker), MIT License.
+  Copyright (c) 2012 Daniele Faraglia.
+
+  jieba (https://github.com/fxsjy/jieba), MIT License.
+  Copyright (c) 2013 Sun Junyi.
+
+The names in src/names-arab.ts and scripts/names-own.ts were compiled by Silent
+Key Technologies. No list taken from leaked records is used anywhere in NOAI.
+
   The MIT License: Permission is hereby granted, free of charge, to any person
   obtaining a copy of this software and associated documentation files (the
   "Software"), to deal in the Software without restriction, including without

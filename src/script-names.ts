@@ -363,14 +363,14 @@ function chinese(text: string): ScriptName[] {
       const rest = text.slice(i + head + len);
       const whole = text.slice(i, i + head + len);
       if (chineseWords().has(whole) || (len === 1 && [2, 3].some((x) => chineseWords().has(text.slice(i, i + 1 + x))))) continue;
-      const opensWord = len === 2 && chineseWords().has(text.slice(i, i + 2)) && !CHINESE_TITLE.test(rest);
+      const opensWord = len === 2 && !two && chineseWords().has(text.slice(i, i + 2)) && !CHINESE_TITLE.test(rest);
       const w = [...g].map((c) => givenChars().get(c) ?? 0);
       if (w.some((x) => x === 0) && !(CHINESE_TITLE.test(rest) && cued)) continue;
       // The last character may open the word after the name: 陈伟申请 is 陈伟 and 申请.
       const tail = i + head + len - 1;
       const runs = [2, 3, 4].some((x) => chineseWords().has(text.slice(tail, tail + x)));
       const mean = w.reduce((a, b) => a + b, 0) / len;
-      const s = mean + (cued ? 2 : 0) + (CHINESE_AFTER.test(rest) ? 3 : 0) + (CHINESE_TITLE.test(rest) ? 4 : 0) + (len === 2 ? 1.5 : 0) + (two ? 4 : 0) - (runs ? 4 : 0) - (opensWord ? (cued && CHINESE_AFTER.test(rest) && Math.min(...w) >= 5 ? 4 : 20) : 0) - (CHINESE_WEAK.has(text[i]!) && !two && !CHINESE_BEFORE.test(before) ? 2 : 0) - (doubt ? 2 : 0) - (len === 2 && chineseWords().has(g) ? 5 : 0);
+      const s = mean + (cued ? 2 : 0) + (CHINESE_AFTER.test(rest) ? 3 : 0) + (CHINESE_TITLE.test(rest) ? 4 : 0) + (len === 2 ? 1.5 : 0) + (two ? 4 : 0) - (runs ? 4 : 0) - (opensWord ? (cued && CHINESE_AFTER.test(rest) && Math.min(...w) >= 5 ? 4 : 20) : 0) - (CHINESE_WEAK.has(text[i]!) && !two && !CHINESE_BEFORE.test(before) ? 2 : 0) - (doubt ? 2 : 0) - (len === 2 && g[0] !== g[1] && chineseWords().has(g) ? 5 : 0);
       if (s > score) {
         score = s;
         best = len;
