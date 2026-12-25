@@ -384,7 +384,7 @@ describe('passwords, PINs and keys by their label', () => {
 describe('names from anywhere', () => {
   const gone = (text: string, name: string): void => {
     const out = redact(text).text;
-    for (const w of name.split(' ')) assert.ok(!out.includes(w), `${name}: ${out}`);
+    for (const w of name.split(' ')) assert.ok(w === 'al' || !out.includes(w), `${name}: ${out}`);
   };
 
   it('hides names on the world list, and names on no list by their shape', () => {
@@ -397,6 +397,27 @@ describe('names from anywhere', () => {
   it('hides a less common Saudi name by its family name', () => {
     for (const n of ['ذعار المطيري', 'خزنة الشهراني', 'غرم الله الزهراني', 'جزاء المورقي', 'محمد كشوش القحطاني']) gone(`نرجو تحويل المبلغ إلى حساب ${n} قبل نهاية الشهر.`, n);
     for (const n of ['Traad Al-Anazi', 'Battal Al Hajri', 'Shujaa bin Manahi Al-Otaibi']) gone(`Write a letter to ${n} about the request.`, n);
+  });
+
+  it('hides a first name alone, and a name typed in small letters', () => {
+    for (const n of ['Hiroshi', 'Siobhan', 'Mosaed', 'rajesh kumar', 'nimal perera', 'gareth pritchard', 'mosaed albishi', 'zainab al saffar', 'liu wenbo']) gone(`we called ${n} about the card`, n);
+    for (const n of ['صنهات', 'هيروشي']) gone(`اتصل ${n} بالفرع أمس.`, n);
+  });
+
+  it('hides names from elsewhere written in Arabic', () => {
+    for (const n of ['محمد عرفان قريشي', 'نيمال بيريرا', 'ديفيد ألن ويتكومب', 'كوامي أسانتي بواتينغ', 'الأمين ولد محمدو', 'ضيف الله سعد المالكي', 'زرفان الدويش']) gone(`وصلت شكوى من ${n} أمس.`, n);
+  });
+
+  it('leaves greetings, and words with a name inside them, readable', () => {
+    for (const s of [
+      'رمضان كريم وكل عام وأنتم بخير.',
+      'هذا عرض كريم لعملاء الرواتب، ومبارك عليكم الشهر الفضيل.',
+      'اليوم الوطني السعودي مناسبة غالية على الجميع.',
+      'اتصل بخصوص بطاقته المفقودة منذ أمس.',
+      'القسط الشهري والإيجار الشهري.',
+      'Ramadan Kareem to all our customers. Branch hours during Ramadan are ten to four.',
+      'pls open the account asap and send the otp by whatsapp to the customer',
+    ]) assert.equal(redact(s).text, s);
   });
 
   it('leaves ordinary letters, places and products readable', () => {

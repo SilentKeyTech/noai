@@ -28,7 +28,10 @@
  * mapped to anything, and no generated placeholder takes its name.
  */
 import {
+  ALLAH_ALONE,
   ALLAH_ARABIC,
+  GREETINGS,
+  readsLikeName,
   FAMILY_AMBIGUOUS,
   FAMILY_ARABIC,
   FAMILY_LATIN,
@@ -44,8 +47,14 @@ import {
   GIVEN_ARABIC,
   GIVEN_LATIN,
   WORLD_MAYBE_ARABIC,
+  FAMILY_AFTER_ARABIC,
+  WEAK_ALONE_ARABIC,
+  isLowerAlFamily,
+  isLowerName,
+  isLowerUnknown,
   CUSTOMER_ARABIC,
   isArabicWord,
+  isEverydayArabic,
   isEnglish,
   isPlaceOrBrand,
   isWorldFamily,
@@ -133,7 +142,7 @@ const DOB = new RegExp(String.raw`(?<=\b(?:born(?:\s+on)?|date\s+of\s+birth|d\.?
 const ADDRESS_CODE = /\b[A-Z]{4}\d{4}\b/g;
 const ADDRESS_STREET = /\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,3}(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way)\b\.?(?:,?\s+(?:[A-Z][\w'-]*\s*){1,3})?/g;
 const ADDRESS_CUED = /(?<=\b(?<!e-?mail |ip |web |mac )(?:(?:my|our|his|her|their|home|work|office|delivery|shipping|billing|mailing|street|postal|postal code|zip code|po box)\s+address\s*(?:is|:)?|lives?\s+at|living\s+at|resides?\s+at|located\s+at|p\.?o\.?\s*box|postal\s+code|zip\s+code)\s*[:\-]?\s*)[^\n.;!?]{4,80}/gi;
-const ADDRESS_CUED_ARABIC = /(?<=(?:العنوان|عنواني|ص\.?\s?ب\.?|الرمز البريدي|رقم المبنى|يسكن في|تسكن في|اسكن في|أسكن في)\s*[:\-]?\s*)[^\n.؛!؟]{3,60}/g;
+const ADDRESS_CUED_ARABIC = /(?<=(?:العنوان|عنواني|(?<![\u0600-\u06FF])ص\.?\s?ب(?![\u0600-\u06FF])\.?|الرمز البريدي|رقم المبنى|يسكن في|تسكن في|اسكن في|أسكن في)\s*[:\-]?\s*)[^\n.؛!؟]{3,60}/g;
 /** A plot, building, villa or flat number: "Plot 77", "Villa No. 3", "قطعة رقم 77". Found sent as written in a site address on 9 Oct 2026. */
 const ADDRESS_UNIT = /\b(?:Plot|Building|Bldg\.?|Villa|Apartment|Apt\.?|Flat)\s+(?:No\.?\s*|#\s*)?\d{1,5}[A-Za-z]?\b/g;
 const ADDRESS_UNIT_ARABIC = /(?<![؀-ۿ])(?:قطعة|القطعة|مبنى|فيلا|شقة)\s+(?:رقم\s+)?\d{1,5}/g;
@@ -579,7 +588,8 @@ function tokenize(text: string, known: Set<string>): Token[] {
     let n = normToken(raw);
     if (ar && n.length >= 4 && ARABIC_PREFIXES.includes(n[0] ?? '')) {
       const rest = canonName(n.slice(1));
-      if (GIVEN_ARABIC.has(rest) || known.has(rest)) {
+      // كريم is generous and وجود is presence, not ك and ريم, و and جود.
+      if (known.has(rest) || ((GIVEN_ARABIC.has(rest) || (rest.length >= 4 && WORLD_MAYBE_ARABIC.has(rest))) && !GIVEN_ARABIC.has(n) && !WORLD_MAYBE_ARABIC.has(n) && !isEverydayArabic(n))) {
         n = rest;
         cs += 1;
         while (/[\u064B-\u065F\u0670\u0640]/.test(text[cs] ?? '')) cs += 1;
@@ -591,7 +601,7 @@ function tokenize(text: string, known: Set<string>): Token[] {
 }
 
 const isGiven = (t: Token): boolean =>
-  t.ar ? GIVEN_ARABIC.has(t.n) : GIVEN_LATIN.has(t.n) || GIVEN_LATIN.has(t.n.replace(/['-]/g, '')) || (t.cap && !isStop(t) && !PLACE_AL.has(t.n) && isWorldGiven(t.n));
+  t.ar ? GIVEN_ARABIC.has(t.n) : GIVEN_LATIN.has(t.n) || GIVEN_LATIN.has(t.n.replace(/['-]/g, '')) || ((t.cap || (t.n.length >= 5 && isLowerUnknown(t.n))) && !isStop(t) && !PLACE_AL.has(t.n) && isWorldGiven(t.n));
 /**
  * A capitalised word that is no everyday English word, place or brand. One of
  * these may be anything (Tadawul, Kubernetes); two in a row (Karthik Subramanian)
@@ -622,7 +632,7 @@ const familyShape = (t: Token): boolean => isFamily(t) || articled(t) || (t.ar &
 function couldBeGiven(t: Token): boolean {
   if (!nameable(t)) return false;
   if (!t.ar) return t.n.length >= 3 && !NOT_GIVEN_LATIN.has(t.n) && !isEnglish(t.n) && !isPlaceOrBrand(t.n) && !PLACE_AFTER_LATIN.has(t.n) && !PLACE_BEFORE_LATIN.has(t.n);
-  if (t.n.length < 3 || t.n.startsWith('ال') || NOT_GIVEN_ARABIC.has(t.n) || PLACE_BEFORE_ARABIC.has(t.n)) return false;
+  if (t.n.length < 3 || /^(?:[وفبك]?ال|لل)/.test(t.n) || NOT_GIVEN_ARABIC.has(t.n) || PLACE_BEFORE_ARABIC.has(t.n)) return false;
   // زارنا, قابلت, حضروا, يشكر: a verb, not a name.
   return !/(?:نا|وا|ت)$/.test(t.n) && !/^ي/.test(t.n);
 }
@@ -647,6 +657,15 @@ function unlistedName(text: string, tok: Token[], i: number): number {
     while (k < i + 3 && tok[k + 1] && JOIN_LATIN.has(tok[k]!.n) && adjacent(text, tok[k]!, tok[k + 1]!)) k += 1;
     if (k > i + 1 && unknownWord(tok[k]!)) return k;
   }
+  // nimal perera, mosaed albishi, zainab al saffar: typed in small letters.
+  if (!t.ar && !t.cap && !b.cap) {
+    if (isLowerName(t.n) && (isLowerName(b.n) || isLowerUnknown(b.n))) return i + 1;
+    if (isWorldMaybe(t.n) && isLowerUnknown(t.n) && isLowerName(b.n)) return i + 1;
+    if (isLowerAlFamily(b.n) && !isStop(t) && t.n.length >= 4 && !isEnglish(t.n) && !NOT_GIVEN_LATIN.has(t.n)) return i + 1;
+  }
+  // ضيف الله, عطا الله: a whole first name.
+  if (t.ar && b.n === 'الله' && ALLAH_ALONE.has(t.n)) return i + 1;
+  if (t.ar && maybeName(t) && (b.n === 'بن' || b.n === 'ولد') && third && nameable(third)) return i + 2;
   if (!couldBeGiven(t)) return -1;
   if (familyShape(b)) return i + 1;
   if ((t.ar ? b.n === 'بن' : b.n === 'bin' || b.n === 'bint') && third && nameable(third)) return i + 2;
@@ -658,8 +677,8 @@ function unlistedName(text: string, tok: Token[], i: number): number {
 function continues(t: Token): boolean {
   if (isStop(t)) return false;
   if (isGiven(t) || isFamily(t) || maybeName(t)) return true;
-  if (t.ar) return t.n.startsWith('ال') && t.n.length >= 4;
-  return t.cap;
+  if (t.ar) return (t.n.startsWith('ال') && t.n.length >= 4) || FAMILY_AFTER_ARABIC.has(t.n);
+  return t.cap || isLowerName(t.n) || isLowerAlFamily(t.n);
 }
 
 function adjacent(text: string, a: Token, b: Token, allowDot = false): boolean {
@@ -728,7 +747,8 @@ function findNames(text: string): { key: string; surface: string; from: number; 
       const k = afterCue(text, tok, i);
       const sure = k >= 0 ? -1 : unlistedName(text, tok, i);
       if (k >= 0) {
-        start = k;
+        // Sheikha is a title and a first name: Sheikha Al-Muhairi.
+        start = t.n === 'sheikha' && t.cap ? i : k;
         j = k;
       } else if (sure >= 0) {
         start = i;
@@ -749,14 +769,26 @@ function findNames(text: string): { key: string; surface: string; from: number; 
       const joins = b.ar ? JOIN_ARABIC.has(b.n) : JOIN_LATIN.has(b.n);
       const c = tok[j + 2];
       const d = tok[j + 3];
-      if (joins && c && c.ar === b.ar && adjacent(text, b, c) && (continues(c) || nameable(c))) j += 2;
+      if (joins && c && c.ar === b.ar && adjacent(text, b, c) && (continues(c) || nameable(c) || (!c.ar && !c.cap && !isStop(c) && ARTICLE_LATIN.has(b.n) && !isEnglish(c.n) && !PLACE_AL.has(c.n)))) j += 2;
       else if (joins && c && d && !b.ar && JOIN_LATIN.has(c.n) && adjacent(text, b, c) && adjacent(text, c, d) && nameable(d)) j += 3;
       else if (continues(b)) j += 1;
       // محمد كشوش القحطاني: a word on no list, between a name and a family name, is the father's name.
       else if (b.ar && c?.ar && adjacent(text, b, c) && couldBeGiven(b) && !isArabicWord(b.n) && familyShape(c)) j += 2;
+      // gareth pritchard: the second word in small letters, on no list.
+      else if (!b.ar && !b.cap && j === start && !a.cap && isLowerUnknown(b.n)) j += 1;
+      // جيفري ويتكومب: an unknown word after a first name that does not read like Arabic is the family name.
+      else if (b.ar && readsLikeName(b.n)) j += 1;
       else break;
     }
     const parts = tok.slice(start, j + 1);
+    if (GREETINGS.has(parts.map((p) => p.n).join(' '))) {
+      i = j + 1;
+      continue;
+    }
+    if (j === start && start === i && WEAK_ALONE_ARABIC.has(tok[i]!.n)) {
+      i += 1;
+      continue;
+    }
     if (isPlace(text, tok, start, j)) {
       i = j + 1;
       continue;

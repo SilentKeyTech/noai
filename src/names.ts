@@ -10,6 +10,7 @@
  * names-world.ts.
  */
 import { ARABIC_WORDS_RAW, ENGLISH, PLACES_AND_BRANDS, WORLD_FAMILY, WORLD_GIVEN, WORLD_GIVEN_ARABIC_RAW, WORLD_MAYBE, WORLD_MAYBE_ARABIC_RAW } from './names-world.ts';
+import { MORE_FAMILY, MORE_FAMILY_AFTER, MORE_GIVEN, MORE_GIVEN_LATIN, MORE_MAYBE, MORE_MAYBE_LATIN } from './names-more.ts';
 
 /**
  * Characters that take no space on screen: the zero width space, joiner and
@@ -183,7 +184,7 @@ export const LEAD_ARABIC = words('ابو عبد');
 export const ALLAH_ARABIC = words('ضيف دخيل عطا جار غرم خلف عوض عطيه حسب سعد عبيد');
 /** Words that join two parts of one name: bin, bint, ibn, Al, El, بن, بنت. */
 export const JOIN_LATIN = words('bin bint ibn al el bou de van von der den da das dos di del della la le ter ten');
-export const JOIN_ARABIC = words('بن بنت ابن ال با');
+export const JOIN_ARABIC = words('بن بنت ابن ال با ولد ديلا دي دا فان');
 
 /** Capitalised words that end a name rather than extend it. */
 export const STOP_LATIN = words(`
@@ -205,7 +206,7 @@ export const STOP_ARABIC = words(`
  * مستشفى الملك فيصل, شارع الأمير محمد. A name right after one of the "before"
  * words, or right before one of the "after" words, is a place and stays.
  */
-export const PLACE_BEFORE_LATIN = words('king prince princess queen imam saint st');
+export const PLACE_BEFORE_LATIN = words('king prince princess queen imam saint st ramadan');
 export const PLACE_AFTER_LATIN = words(`
 road rd street st avenue ave highway district tower towers center centre mall hospital clinic university college school academy airport park
 mosque church hotel bank stadium bridge square city complex building station restaurant cafe
@@ -267,7 +268,7 @@ export const NOT_GIVEN_LATIN = words(`
 contact call email send write ask tell visit meet pay transfer refund remind invite thank inform notify help check review confirm approve reject call client customer
 beneficiary borrower applicant employee tenant patient student member account letter dear name mister family tribe house sons bank fund group company near via per about
 re subject attention attn cc when where why who how what which while because since after before until unless although however also only just yes no not all some any
-north south east west old new great greater central saudi arabia riyadh jeddah our visiting travel fly
+north south east west old new great greater central saudi arabia riyadh jeddah our visiting travel fly ramadan
 `);
 
 /** A Latin or Cyrillic word as names-world.ts keeps it: lower case, no accents, ł as l, ß as ss. */
@@ -308,8 +309,55 @@ export function isArabicWord(n: string): boolean {
   // Verbs of the present tense: يطلب, تريد, سيدفع, نرجو.
   return /^س?[يتن]..+/.test(n) || ends(n) || ends(n.slice(1)) && /^[وفبلكا]/.test(n);
 }
+/** An everyday Arabic word exactly as written, nothing taken off it. */
+export const isEverydayArabic = (n: string): boolean => ARABIC_WORDS.has(n) || STOP_ARABIC.has(n) || NOT_GIVEN_ARABIC.has(n);
 /** Words for a customer in Arabic letters. The unknown word after one is the customer's name: العميل ذعار. */
 export const CUSTOMER_ARABIC = words(`
 العميل العميله المستفيد المستفيده الموظف الموظفه المواطن المواطنه المقيم المقيمه المقترض المقترضه المريض المريضه الطالب الطالبه المتقدم المتقدمه
 الضامن الضامنه الكفيل الوكيل الوكيله المودع المدعو المدعوه للعميل للعميله للمستفيد للمستفيده للموظف للموظفه للمواطن للسيد للسيده للاستاذ للدكتور
 `);
+
+const LATIN_ALSO_MAYBE = words(MORE_MAYBE_LATIN);
+for (const n of words(MORE_GIVEN)) if (!isArabicWord(n) || !STOP_ARABIC.has(n)) GIVEN_ARABIC.add(n);
+for (const n of words(MORE_GIVEN_LATIN)) WORLD_GIVEN.add(n);
+for (const n of LATIN_ALSO_MAYBE) {
+  WORLD_MAYBE.add(n);
+  PLACES_AND_BRANDS.delete(n);
+}
+for (const n of words(MORE_MAYBE)) if (!GIVEN_ARABIC.has(n)) WORLD_MAYBE_ARABIC.add(n);
+for (const n of words(MORE_FAMILY)) FAMILY_ARABIC.add(n);
+/** These end no sentence of their own, but on their own they are words or another kind of name: الناصر, الراشد, السعود. */
+for (const n of words(MORE_FAMILY)) FAMILY_AMBIGUOUS.add(n);
+/** Family names that count only right after a name: كومار, فقيه, عسيري. */
+export const FAMILY_AFTER_ARABIC = words(MORE_FAMILY_AFTER);
+/** Listed names that are far more often a word when they stand alone: blessed, dear, generous, sound. */
+export const WEAK_ALONE_ARABIC = words('مبارك غاليه سليم بيان عيد');
+/**
+ * A Latin name that is safe to read as one in lower case, beside another:
+ * the lists leave out every word of a large English dictionary.
+ */
+export const isLowerName = (n: string): boolean =>
+  n.length >= 3 && !isEnglish(n) && !STOP_LATIN.has(n) && (WORLD_GIVEN.has(n) || WORLD_FAMILY.has(n) || GIVEN_LATIN.has(n) || FAMILY_LATIN.has(n));
+/** A family name with the article written on, in lower case: al-ruwaili, albishi. */
+export const isLowerAlFamily = (n: string): boolean =>
+  /^al-\p{L}{3,}$/u.test(n) ? !PLACE_AL.has(n.slice(3)) : /^al[a-z]{4,}[iy]$/.test(n) && !isEnglish(n) && !/(?:ly|ity|ogy|omy|ary)$/.test(n) && !PLACES_AND_BRANDS.has(n);
+WORLD_GIVEN.delete('ramadan');
+WORLD_FAMILY.delete('ramadan');
+WORLD_MAYBE.delete('ramadan');
+export const ALLAH_ALONE = words('ضيف عطا غرم دخيل');
+/** Greetings made of two words that are also names. */
+export const GREETINGS = new Set(['رمضان كريم', 'رمضان مبارك', 'عيد مبارك', 'عيد سعيد', 'eid mubarak', 'eid saeed'].map((g) => g.split(' ').map(normToken).join(' ')));
+/**
+ * An unknown Arabic word that does not look built the Arabic way: no
+ * participle, verb or plural. Said only of a word right after a first name.
+ */
+export const readsLikeName = (n: string): boolean =>
+  n.length >= 4 && !isArabicWord(n) && !/^[اأيتنسمولبكف]/.test(n) && !/(?:[تهيءا]|[يو]ن|ات)$/.test(n) || /(?:تش$|وفيتش|يتش|وف$|ينغ$|كومب|سون$|غبر|كوفا)/.test(n) && n.length >= 5 && !isArabicWord(n);
+/** What people type in small letters that no dictionary of everyday words has. */
+const CHAT_WORDS = words(`
+asap pls plz thx tnx fyi btw lol omg whatsapp email iban otp pin kyc aml atm pos sms app apps api sdk url http https www html pdf csv json xml faq qr vat sar aed usd inshallah wallah yalla
+mashallah alhamdulillah habibi bro sir maam riyal riyals halala mudaraba murabaha tawarruq sukuk zakat iqama absher nafath sadad mada ramadan umrah hajj sharia recieve recieved adress
+wants asked didnt doesnt cant wont isnt wasnt online offline signup login logout username admin config params async func todo readme
+`);
+/** A word in small letters that no list or everyday word explains, right after a first name: gareth pritchard. */
+export const isLowerUnknown = (n: string): boolean => /^[a-z]{3,}$/.test(n) && !isEnglish(n) && !STOP_LATIN.has(n) && !CHAT_WORDS.has(n) && !PLACES_AND_BRANDS.has(n) && !NOT_GIVEN_LATIN.has(n) && !PLACE_AFTER_LATIN.has(n);
