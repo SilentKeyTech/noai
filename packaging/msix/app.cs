@@ -7,6 +7,7 @@
 //
 // The window gets a one-time key in its address so only it can drive the dashboard.
 // Built by packaging/msix/build.ts with the C# compiler that ships with Windows.
+// noai.csproj is only for code scanning and editors.
 using System;
 using System.Diagnostics;
 using System.Drawing;

@@ -29,6 +29,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { open as unseal } from './crypto.ts';
 import { type AppState, handleApi } from './dashboard.ts';
+import { bearer, unexpected } from './http-safe.ts';
 import { reloadSecrets } from './secrets.ts';
 
 const MAX_BODY = 64 * 1024;
@@ -41,13 +42,13 @@ export interface McpServerOptions {
 }
 
 function tokenMatches(header: string | undefined, token: string): boolean {
-  const given = Buffer.from(/^Bearer\s+(.+)$/i.exec(header ?? '')?.[1] ?? '', 'utf8');
+  const given = Buffer.from(bearer(header), 'utf8');
   const want = Buffer.from(token, 'utf8');
   return given.length === want.length && timingSafeEqual(given, want);
 }
 
 function send(res: ServerResponse, status: number, data?: unknown, headers: Record<string, string> = {}): void {
-  res.writeHead(status, { 'cache-control': 'no-store', ...(data === undefined ? {} : { 'content-type': 'application/json' }), ...headers });
+  res.writeHead(status, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...(data === undefined ? {} : { 'content-type': 'application/json' }), ...headers });
   res.end(data === undefined ? undefined : JSON.stringify(data));
 }
 
@@ -65,7 +66,7 @@ async function readBody(req: IncomingMessage, max = MAX_BODY): Promise<string | 
 export function createMcpServer(opts: McpServerOptions): Server {
   const handle = mcpHandler(() => opts.ctx, () => opts.token, opts.allowedOrigins);
   return createServer((req, res) => {
-    handle(req, res).catch((e: unknown) => send(res, 500, { error: scrubSecrets(opts.ctx.vault, e instanceof Error ? e.message : String(e)) }));
+    handle(req, res).catch((e: unknown) => send(res, 500, { error: unexpected(e, (s) => scrubSecrets(opts.ctx.vault, s)) }));
   });
 }
 

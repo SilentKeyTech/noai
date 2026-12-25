@@ -1,0 +1,18 @@
+<!--
+  For code scanning and editors only. The Store package is built by build.ts with
+  the C# compiler that ships with Windows, and never uses this file. It names the
+  Windows assemblies app.cs calls, so a scanner on Linux can read those calls.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <StartupObject>NoaiApp</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+</Project>
