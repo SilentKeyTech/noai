@@ -21,11 +21,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { pathToFileURL } from 'node:url';
 import { forwardChat, forwardChatStream, type GatewayConfig, GatewayError, gatewayConfigFromEnv, httpStreamTransport, httpTransport, type StreamTransport, type Transport } from './gate.ts';
 import { noaiHome } from './home.ts';
+import { bearer, unexpected } from './http-safe.ts';
 import { readLedger, readReceipts, verifyLedger } from './ledger.ts';
 import { lookFor } from './look.ts';
 import { NameBook, NameBookError } from './name-book.ts';
 import { knownPeople } from './people.ts';
-import { accessOf, authenticateToken, checkPassword, readStaff, revokeStaff, setAccess } from './staff.ts';
+import { accessOf, authenticateToken, checkPassword, readStaff, revokeStaff, setAccess, StaffError } from './staff.ts';
 import { type OpenVault, openVault, readDisclosure, readNotes } from './vault.ts';
 
 const MAX_BODY = 1024 * 1024;
@@ -59,7 +60,7 @@ export function parseTokens(raw: string): Map<string, string> {
 
 /** The staff member this Authorization header belongs to, or null. Every secret is compared, in constant time. */
 function who(header: string | undefined, tokens: Map<string, string>): string | null {
-  const given = Buffer.from(/^Bearer\s+(.+)$/i.exec(header ?? '')?.[1] ?? '', 'utf8');
+  const given = Buffer.from(bearer(header), 'utf8');
   let found: string | null = null;
   for (const [name, secret] of tokens) {
     const want = Buffer.from(secret, 'utf8');
@@ -69,7 +70,7 @@ function who(header: string | undefined, tokens: Map<string, string>): string | 
 }
 
 function send(res: ServerResponse, status: number, data?: unknown, headers: Record<string, string> = {}): void {
-  res.writeHead(status, { 'cache-control': 'no-store', ...(data === undefined ? {} : { 'content-type': 'application/json' }), ...headers });
+  res.writeHead(status, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...(data === undefined ? {} : { 'content-type': 'application/json' }), ...headers });
   res.end(data === undefined ? undefined : JSON.stringify(data));
 }
 
@@ -230,7 +231,8 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
         const who = await setAccess(root, b.name, patch);
         return who ? send(res, 200, { ok: true, access: accessOf(who) }) : fail(res, 404, 'No such active person.');
       } catch (e) {
-        return fail(res, 400, e instanceof Error ? e.message : String(e));
+        if (e instanceof StaffError) return fail(res, 400, e.message);
+        throw e;
       }
     }
     return fail(res, 404, 'Not found.');
@@ -365,7 +367,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
       } catch (e) {
         // Before the first piece there is still time to answer with a plain error; after it, end the stream with one.
         if (!begun) throw e;
-        const message = e instanceof Error ? e.message : String(e);
+        const message = e instanceof GatewayError ? e.message : unexpected(e);
         res.end(`data: ${JSON.stringify({ error: { message, type: 'noai_gateway_error' } })}\n\ndata: [DONE]\n\n`);
       }
       return;
@@ -378,7 +380,7 @@ export function createGatewayServer(opts: GatewayServerOptions): Server {
     handle(req, res).catch((e: unknown) => {
       if (res.headersSent) return void res.end();
       if (e instanceof GatewayError) return fail(res, e.status, e.message);
-      fail(res, 500, e instanceof Error ? e.message : String(e));
+      fail(res, 500, unexpected(e));
     });
   });
 }

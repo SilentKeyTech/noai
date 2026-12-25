@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { respond, sharedEmbedder } from './agent.ts';
 import { configFromEnv, GateRefused } from './gate.ts';
 import { noaiHome } from './home.ts';
+import { unexpected } from './http-safe.ts';
 import { ledgerPath, readLedger, readReceipts, verifyLedger } from './ledger.ts';
 import { addNote, createVault, forgetNote, type OpenVault, openVault, readDisclosure, readNotes, signerFingerprint, vaultPathFor } from './vault.ts';
 
@@ -41,7 +42,7 @@ async function tape(): Promise<unknown> {
   };
 }
 
-const routes: Record<string, (req: IncomingMessage, res: ServerResponse) => Promise<void>> = {
+const routes = new Map<string, (req: IncomingMessage, res: ServerResponse) => Promise<void>>(Object.entries({
   'GET /': async (_q, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(await readFile(new URL('../web/index.html', import.meta.url)));
@@ -59,7 +60,13 @@ const routes: Record<string, (req: IncomingMessage, res: ServerResponse) => Prom
   },
   'POST /api/unlock': async (req, res) => {
     const { passphrase = '' } = await body(req);
-    vault = existsSync(vaultPathFor(root)) ? await openVault(root, passphrase) : await createVault(root, passphrase);
+    if (existsSync(vaultPathFor(root))) {
+      try {
+        vault = await openVault(root, passphrase);
+      } catch {
+        return send(res, 401, { error: 'This vault did not open. Check the passphrase.' });
+      }
+    } else vault = await createVault(root, passphrase);
     send(res, 200, { ok: true });
   },
   'POST /api/lock': async (_q, res) => {
@@ -115,15 +122,15 @@ const routes: Record<string, (req: IncomingMessage, res: ServerResponse) => Prom
     await copyFile(`${path}.before-tamper`, path);
     send(res, 200, { ok: true });
   },
-};
+}));
 
 createServer((req, res) => {
   const key = `${req.method ?? 'GET'} ${(req.url ?? '/').split('?')[0] ?? '/'}`;
-  const route = routes[key];
-  if (!route) return send(res, 404, { error: 'Not found.' });
+  const route = routes.get(key);
+  if (typeof route !== 'function') return send(res, 404, { error: 'Not found.' });
   route(req, res).catch((e: unknown) => {
-    const msg = e instanceof Error ? e.message : String(e);
-    send(res, e instanceof GateRefused ? 403 : 500, { error: msg });
+    if (e instanceof GateRefused) return send(res, 403, { error: e.message });
+    send(res, 500, { error: unexpected(e) });
   });
 }).listen(port, '127.0.0.1', () => {
   console.log(`NOAI on http://127.0.0.1:${String(port)}  (data in ${root})`);
